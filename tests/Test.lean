@@ -103,6 +103,13 @@ int main() { return factorial(5); }"
 #eval (parseStd "int f(int n) { return n; } int main() { return f(true); }").map check
 #eval (parseStd "int main() { int x = 1; return x; }").map check
 
+-- repeated parameter names are rejected, in a function, a method, a
+-- constructor and a lambda, as g++ rejects the redefinition of a parameter
+#eval (parseStd "int f(bool x, int x) { return x; } int main() { return f(true, 7); }").map check
+#eval (parseStd "class A { public: int m(int x, int x) { return x; } }; int main() { return 0; }").map check
+#eval (parseStd "class A { public: int v; A(int x, int x) { v = x; } }; int main() { return 0; }").map check
+#eval (parseStd "int main() { std::function<int(int, int)>* f = new std::function<int(int, int)>([=](int x, int x) -> int { return x; }); return 0; }").map check
+
 -- derivation trace of a small program
 #eval do
   let p ← parseStd "int main() { int x = 1; x = x + 41; return x; }"

@@ -177,6 +177,8 @@ inductive TypeError where
   | cyclicInheritance (c : String)
   /-- Two members of a class with the same name and signature. -/
   | duplicateMember (c m : String)
+  /-- A function, a member or a lambda that declares a parameter name twice. -/
+  | duplicateParameter (who x : String)
   /-- A field that repeats a field of a base. -/
   | fieldRedeclared (c f : String)
   /-- A field of type `void`, which has no values. -/
@@ -246,6 +248,7 @@ def TypeError.toString : TypeError → String
   | .unknownBase c b      => s!"class {c} derives from the unknown class {b}"
   | .cyclicInheritance c  => s!"the inheritance chain of {c} is cyclic"
   | .duplicateMember c m  => s!"class {c} declares {m} twice"
+  | .duplicateParameter w x => s!"{w} declares the parameter {x} twice"
   | .fieldRedeclared c f  => s!"class {c} redeclares the field {f} of a base"
   | .thisOutside          => "this outside a class"
   | .notDeletable e t     => s!"delete of {e} of type {t}, not a pointer to an object"
@@ -346,6 +349,14 @@ def storable (context : String) (t : Ty) : T Unit :=
 binding is a reference. -/
 def bindable (context : String) (byRef : Bool) (t : Ty) : T Unit :=
   if byRef && Std.isObject t then .ok () else storable context t
+
+/-- Requires that the parameters have distinct names, as C++ does
+(redefinition of a parameter). -/
+def distinctParams (who : String) (ps : List Param) : T Unit :=
+  let names := ps.map (·.name)
+  match names.find? fun x => (names.filter (· == x)).length > 1 with
+  | some x => .error (.duplicateParameter who x)
+  | none => .ok ()
 
 /-- The static functions of the module of a name of the library, which a
 header must declare. -/
@@ -656,7 +667,7 @@ def accept (fuel : Nat) (p : Program) (Γ : TEnv) (context : String) (e : Expr) 
 
   ```
   Γ' = Γ marked read only, [x₁ ↦ τ₁, …, xₖ ↦ τₖ]    Γ' ⊢ c ⊣ Γ''
-  τ, τᵢ storable, well formed
+  τ, τᵢ storable, well formed    x₁, …, xₖ distinct
   ──────────────────────────────────────────────────────────── (T-Lambda)
   Γ ⊢ [=](τ₁ x₁, …, τₖ xₖ) -> τ { c } ◁ τ(τ₁, …, τₖ)
   ```
@@ -671,6 +682,7 @@ def lambdaAt (fuel : Nat) (p : Program) (Γ : TEnv) (ps : List Param) (r : Ty) (
   | fuel + 1 => do
     let .fn r' ps' := τ | throw (.lambdaMismatch τ)
     unless r == r' && ps.map (·.ty) == ps' do throw (TypeError.lambdaMismatch τ)
+    distinctParams "the lambda" ps
     if r != .void then storable "result of the lambda" r
     wellFormed fuel p r
     for q in ps do
@@ -1035,12 +1047,13 @@ its return type. A reference parameter has in Γ the type of its referent, as a
 local reference does.
 
 ```
-τ, τᵢ storable and well formed    [x₁ ↦ τ₁, …, xₖ ↦ τₖ] ⊢ c ⊣ Γ'
+τ, τᵢ storable and well formed    x₁, …, xₖ distinct    [x₁ ↦ τ₁, …, xₖ ↦ τₖ] ⊢ c ⊣ Γ'
 ──────────────────────────────────────────────────────────────── (T-Fun)
 ⊢ τ f (τ₁ x₁, …, τₖ xₖ) { c }
 ```
 -/
 def fn (p : Program) (f : Fun) : T Unit := do
+  distinctParams f.name f.params
   if f.ret != .void then storable s!"result of {f.name}" f.ret
   wellFormed typingFuel p f.ret
   for q in f.params do
@@ -1071,6 +1084,7 @@ for each method m of C. if some base has m then that m is virtual,
     m is override and the signatures agree
 for each override m of C. some base has a virtual m
 B has no constructor or one with no parameters
+the parameter names of each method and of the constructor distinct
 [this ↦ C*, params] ⊢ body ⊣ Γ' for each member body
 ──────────────────────────────────────────────────────────────── (T-Class)
 ⊢ class C : public B { … }
@@ -1118,6 +1132,7 @@ def cls (p : Program) (c : ClassDecl) : T Unit := do
       if bm.ret != m.ret || bm.params.map (fun q => (q.ty, q.byRef)) != m.params.map (fun q => (q.ty, q.byRef)) then
         throw (.signatureMismatch c.name m.name)
     | none => if m.isOverride then throw (.overrideWithoutVirtual c.name m.name)
+    distinctParams s!"{c.name}::{m.name}" m.params
     if m.ret != .void then storable s!"result of {c.name}::{m.name}" m.ret
     wellFormed typingFuel p m.ret
     for q in m.params do
@@ -1128,6 +1143,7 @@ def cls (p : Program) (c : ClassDecl) : T Unit := do
     if let some bd := p.lookupClass b then
       if bd.ctor.any (!·.params.isEmpty) then throw (.baseConstructorParams c.name b)
   if let some k := c.ctor then
+    distinctParams s!"the constructor of {c.name}" k.params
     for q in k.params do
       bindable s!"parameter {q.name} of the constructor of {c.name}" q.byRef q.ty
       wellFormed typingFuel p q.ty

@@ -517,12 +517,13 @@ inductive Accept (p : Program) : TEnv → Expr → Ty → Prop where
   /-- A lambda is acceptable at its function type, the argument of
   `new std::function<F>(λ)`. The body is checked under Γ with every variable
   of the enclosing scope marked read only, the copies of `[=]`, and with the
-  parameters of the lambda as ordinary variables. -/
+  parameters of the lambda, of distinct names, as ordinary variables. -/
   | lambda
       (hr : r = .void ∨ Storable r)
       (hwr : WF p r)
       (hps : ∀ q ∈ ps, Storable q.ty)
       (hwps : ∀ q ∈ ps, WF p q.ty)
+      (hd : (ps.map (·.name)).Nodup)
       (hb : ⟨Γ.captured.bindParams ps, r⟩ ⊢ b ⊣* Γ') :
     -- ───────────────────────────────────────────────────── (T-Lambda)
       Γ ⊢ .lambda ps r b ◁ .fn r (ps.map (·.ty))
@@ -745,7 +746,7 @@ inductive RefReturns (p : Program) (Γ : TEnv) : List Cmd → Prop where
       RefReturns p Γ (c :: cs)
 
 /-- ⊢ τ f (τ₁ x₁, …, τₖ xₖ) { c }, rule T-Fun. The parameter and result types
-have values and are well formed, and the body is well typed under the context
+have values and are well formed, the parameter names are distinct, and the body is well typed under the context
 of the parameters and the result type. A reference parameter has in Γ the
 type of its referent, as a local reference does. -/
 structure FunOk (p : Program) (f : Fun) : Prop where
@@ -757,6 +758,8 @@ structure FunOk (p : Program) (f : Fun) : Prop where
   params : ∀ q ∈ f.params, Bindable q.byRef q.ty
   /-- Each parameter type is well formed. -/
   paramsWF : ∀ q ∈ f.params, WF p q.ty
+  /-- The parameter names are distinct. -/
+  names : (f.params.map (·.name)).Nodup
   /-- The body is well typed under the parameters and the result type. -/
   body : ∃ Γ', ⟨TEnv.ofParams f.params, f.ret⟩ ⊢ f.body ⊣* Γ'
 
@@ -765,7 +768,8 @@ bases has no cycle. The fields have types that carry values, are well formed,
 and repeat no field of a base. The members have distinct names, and each
 method redefines only a method the base declares `virtual`, carrying
 `override` and the same signature. The constructor of the base, if the base
-has one, takes no parameters. Every member body is well typed under `this`. -/
+has one, takes no parameters. The parameter names of each method and of the
+constructor are distinct. Every member body is well typed under `this`. -/
 structure ClassOk (p : Program) (c : ClassDecl) : Prop where
   /-- The base, when there is one, is a declared class. -/
   base : ∀ b, c.base = some b → (p.lookupClass b).isSome
@@ -808,6 +812,8 @@ structure ClassOk (p : Program) (c : ClassDecl) : Prop where
   results : ∀ m ∈ c.methods, (m.ret = .void ∨ Storable m.ret) ∧ WF p m.ret
   /-- The parameter types of each method are bindable and well formed. -/
   params : ∀ m ∈ c.methods, ∀ q ∈ m.params, Bindable q.byRef q.ty ∧ WF p q.ty
+  /-- The parameter names of each method are distinct. -/
+  paramNames : ∀ m ∈ c.methods, (m.params.map (·.name)).Nodup
   /-- Each method body is well typed under `this` and its parameters. -/
   bodies : ∀ m ∈ c.methods, ∃ Γ', ⟨Typing.memberEnv c.name m.params, m.ret⟩ ⊢ m.body ⊣* Γ'
   /-- The constructor of the base, when there is one, has no parameters, since
@@ -815,6 +821,8 @@ structure ClassOk (p : Program) (c : ClassDecl) : Prop where
   baseCtor : ∀ b bd, c.base = some b → p.lookupClass b = some bd → ∀ k, bd.ctor = some k → k.params = []
   /-- The parameter types of the constructor are bindable and well formed. -/
   ctorParams : ∀ k, c.ctor = some k → ∀ q ∈ k.params, Bindable q.byRef q.ty ∧ WF p q.ty
+  /-- The parameter names of the constructor are distinct. -/
+  ctorParamNames : ∀ k, c.ctor = some k → (k.params.map (·.name)).Nodup
   /-- The constructor body is well typed under `this`, with result `void`. -/
   ctorBody : ∀ k, c.ctor = some k → ∃ Γ', ⟨Typing.memberEnv c.name k.params, .void⟩ ⊢ k.body ⊣* Γ'
   /-- The destructor body is well typed under `this`, with result `void`. -/

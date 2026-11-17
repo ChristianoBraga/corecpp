@@ -68,6 +68,15 @@ A fix rejects repeated parameter names in `fn`, `cls`, `lambdaAt` and in
 the relations, as a premise of FunOk, ClassOk and T-Lambda. The order of Γ
 then no longer matters for lookup.
 
+Done on 2026-11-16, uncommitted. `Typing.distinctParams` raises
+`duplicateParameter` in `fn`, in `cls` for each method and the constructor,
+and in `lambdaAt`. The relations carry `FunOk.names`, `ClassOk.paramNames`,
+`ClassOk.ctorParamNames` and the premise `hd` of `Accept.lambda`, each a
+`List.Nodup` of the names. The rules T-Fun, T-Lambda and T-Class state the
+premise in the comments of `Typing.lean` and in the blueprint.
+`tests/Test.lean` has four new rejections, a function, a method, a
+constructor and a lambda, and its other output is unchanged.
+
 ## Finding 3. T-CallLib and T-CallThis overlap
 
 Inside a member of a class with a method named like a function of a header,
@@ -205,8 +214,9 @@ is fixed, and gives the uniqueness the composition with `run_sound` needs.
 
 1. Make the definitions of Finding 5 transparent to the kernel, a
    `DecidableEq Ty` by hand with a lawful `BEq`, the other opaque `BEq`
-   instances likewise, and `Program.chain` without `partial`.
-2. Fix Finding 2 on both sides, with a test of the program above.
+   instances likewise, and `Program.chain` without `partial`. Done,
+   commit `fbe1adc`.
+2. Fix Finding 2 on both sides, with a test of the program above. Done.
 3. Decide Finding 3 from N4659 §6.4.1 and fix both sides.
 4. Prove the agreement lemmas and fuel monotonicity, `Semantics/TypingAgree.lean`.
 5. Prove the soundness of route 1, `Semantics/TypingSound.lean`, then

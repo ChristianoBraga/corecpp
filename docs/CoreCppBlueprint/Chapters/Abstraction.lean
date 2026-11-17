@@ -61,13 +61,13 @@ Two reference parameters bound to the same argument alias each other, and a writ
 :::definition "fun_accept" (parent := "abstraction") (lean := "CoreCpp.Typing.accept, CoreCpp.Typing.lambdaAt, CoreCpp.TBind, CoreCpp.TEnv.captured, CoreCpp.Semantics.Accept") (uses := "judg_ty_expr, judg_ty_cmd, dom_tenv")
 A lambda has no type of its own. The judgment $`\Gamma \vdash e \lhd \tau`, $`e` is acceptable at $`\tau`, checks a lambda against the function type expected where it occurs, the argument of `new std::function<F>(λ)` in {bpref "std_function"}[]. For any other expression it is $`\Gamma \vdash e : \tau'` with $`\mathsf{Compat}(\tau', \tau)`.
 
-The type checker checks the body under $`\Gamma` with every variable of the enclosing scope marked read only, the copies of `[=]`. The parameters of the lambda are ordinary variables, and the result type of the body is the result type $`\tau` of the lambda.
+The type checker checks the body under $`\Gamma` with every variable of the enclosing scope marked read only, the copies of `[=]`. The parameters of the lambda have distinct names and are ordinary variables, and the result type of the body is the result type $`\tau` of the lambda.
 
 The rule `T-LocVar` requires a variable that is not read only, so an assignment to a captured variable, or a reference to it, is a type error.
 
 $$`\dfrac{\Gamma \vdash e : \tau' \qquad \mathsf{Compat}(\tau', \tau) \qquad \tau' \text{ has values}}{\Gamma \vdash e \lhd \tau}\;\textsf{(Accept)}`
 
-$$`\dfrac{\begin{array}{c} \Gamma' = \Gamma \text{ marked read only}, [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k]\qquad \Gamma' \vdash c \dashv \Gamma'' \text{ with result type } \tau \\ \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Storable}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \end{array}}{\Gamma \vdash \mathtt{[=]}(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \mathtt{->}\ \tau\ \{c\} \lhd \tau(\tau_1, \ldots, \tau_k)}\;\textsf{(T-Lambda)}`
+$$`\dfrac{\begin{array}{c} \Gamma' = \Gamma \text{ marked read only}, [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k]\qquad \Gamma' \vdash c \dashv \Gamma'' \text{ with result type } \tau \\ \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Storable}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \qquad x_1, \ldots, x_k \text{ distinct} \end{array}}{\Gamma \vdash \mathtt{[=]}(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \mathtt{->}\ \tau\ \{c\} \lhd \tau(\tau_1, \ldots, \tau_k)}\;\textsf{(T-Lambda)}`
 
 Anywhere else a lambda is a syntax error, since the grammar admits it only as an argument of `new`. As the argument of a `new` of a class of the program it is a type error, since no constructor parameter has a function type. The grammar chapter, {bpref "parse_statement"}[], explains the decision.
 :::
@@ -109,9 +109,9 @@ $$`\dfrac{\rho, \sigma \vdash e \Rightarrow r, \sigma'}{\rho, \sigma \vdash \mat
 # Function and program
 
 :::definition "fun_decl" (parent := "abstraction") (lean := "CoreCpp.Typing.fn, CoreCpp.Semantics.FunOk") (uses := "judg_ty_cmd, dom_tenv")
-A function is well typed when its body is well typed under the context of its parameters and its result type. Its result type is `void` or storable, each parameter type is bindable, and every type is well formed. A reference parameter may thus have an object type.
+A function is well typed when its body is well typed under the context of its parameters and its result type. Its result type is `void` or storable, each parameter type is bindable, and every type is well formed. The parameter names are distinct, as C++ rejects the redefinition of a parameter. A reference parameter may thus have an object type.
 
-$$`\dfrac{\begin{array}{c} \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Bindable}_{r_i}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \\ [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k] \vdash c \dashv \Gamma' \text{ with result type } \tau \end{array}}{\vdash \tau\ f(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \{c\}}\;\textsf{(T-Fun)}`
+$$`\dfrac{\begin{array}{c} \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Bindable}_{r_i}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \qquad x_1, \ldots, x_k \text{ distinct} \\ [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k] \vdash c \dashv \Gamma' \text{ with result type } \tau \end{array}}{\vdash \tau\ f(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \{c\}}\;\textsf{(T-Fun)}`
 :::
 
 :::definition "program" (parent := "abstraction") (lean := "CoreCpp.Program, CoreCpp.check, CoreCpp.prepare, CoreCpp.runWith, CoreCpp.run, CoreCpp.Semantics.ProgramOk, CoreCpp.Semantics.Runs") (uses := "fun_decl, fun_call, cls_decl, overload_set, std_library")
@@ -162,7 +162,7 @@ $$`\dfrac{\begin{array}{c} f \notin \rho \qquad \text{for each } i \text{ left t
 
 $$`\dfrac{\Gamma \vdash e : \tau' \qquad \mathsf{Compat}(\tau', \tau) \qquad \tau' \text{ has values}}{\Gamma \vdash e \lhd \tau}\;\textsf{(Accept)}`
 
-$$`\dfrac{\begin{array}{c} \Gamma' = \Gamma \text{ marked read only}, [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k]\qquad \Gamma' \vdash c \dashv \Gamma'' \text{ with result type } \tau \\ \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Storable}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \end{array}}{\Gamma \vdash \mathtt{[=]}(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \mathtt{->}\ \tau\ \{c\} \lhd \tau(\tau_1, \ldots, \tau_k)}\;\textsf{(T-Lambda)}`
+$$`\dfrac{\begin{array}{c} \Gamma' = \Gamma \text{ marked read only}, [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k]\qquad \Gamma' \vdash c \dashv \Gamma'' \text{ with result type } \tau \\ \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Storable}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \qquad x_1, \ldots, x_k \text{ distinct} \end{array}}{\Gamma \vdash \mathtt{[=]}(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \mathtt{->}\ \tau\ \{c\} \lhd \tau(\tau_1, \ldots, \tau_k)}\;\textsf{(T-Lambda)}`
 
 $$`\dfrac{\Gamma \vdash e : \mathtt{std{:}{:}function}\langle\tau(\tau_1, \ldots, \tau_k)\rangle \qquad \Gamma \vdash e_i \lhd \tau_i \quad (1 \le i \le k)}{\Gamma \vdash e(e_1, \ldots, e_k) : \tau}\;\textsf{(T-CallFn)}`
 
@@ -188,7 +188,7 @@ $$`\dfrac{\rho, \sigma \vdash e \Rightarrow r, \sigma'}{\rho, \sigma \vdash \mat
 
 *Function and program*
 
-$$`\dfrac{\begin{array}{c} \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Bindable}_{r_i}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \\ [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k] \vdash c \dashv \Gamma' \text{ with result type } \tau \end{array}}{\vdash \tau\ f(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \{c\}}\;\textsf{(T-Fun)}`
+$$`\dfrac{\begin{array}{c} \tau = \mathsf{void} \lor \mathsf{Storable}(\tau) \qquad \mathsf{Bindable}_{r_i}(\tau_i) \qquad \tau, \tau_i \text{ well formed} \qquad x_1, \ldots, x_k \text{ distinct} \\ [x_1 \mapsto \tau_1, \ldots, x_k \mapsto \tau_k] \vdash c \dashv \Gamma' \text{ with result type } \tau \end{array}}{\vdash \tau\ f(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \{c\}}\;\textsf{(T-Fun)}`
 
 $$`\dfrac{\begin{array}{c} \text{overloads distinct and distinguishable} \qquad \text{distinct names of classes and class templates} \qquad \text{a module for each declaration of a header} \\ \vdash C_j \ \text{for each } j \qquad \vdash f_i \ \text{for each } i \qquad \mathtt{main} \mapsto \mathtt{int\ main()}\ \{c\} \end{array}}{\vdash p}\;\textsf{(T-Program)}`
 
