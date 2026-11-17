@@ -88,6 +88,32 @@ puts the library first in `annExpr`, or the reverse order on both sides.
 Which order C++ takes is a question of name lookup, N4659 §6.4.1, to read
 before choosing.
 
+N4659 §6.4.1 ¶1, p. 50. "the scopes are searched for a declaration in the
+order listed in each of the respective categories; name lookup ends as soon
+as a declaration is found for the name." ¶8, p. 52, for a name used in a
+member function body of a class X, lists in this order a declaration in the
+block or an enclosing block (8.1), a member of X or of a base class of X
+(8.2), and a declaration in the namespace of X or an enclosing one (8.5).
+§6.4.2 ¶3, p. 55. "If X contains a declaration of a class member […] then Y
+is empty", Y the set of argument dependent lookup. So a method of the class
+or of a base hides a function of the namespace of one name, a function of
+the program as much as a function of a header.
+
+Done on 2026-11-16, uncommitted. The member comes first on the static side.
+`Typing.expr` and `Typing.annExpr` try T-CallThis before T-CallLib and T-Call.
+T-CallThis drops its premise `p.funsNamed f = []`, and T-Call and T-CallLib
+gain the premise that no method of Γ(this) has the name. The blueprint
+states the rules and cites the two paragraphs. A function and a method of
+one name now give the result of `g++`, 2 in `tests/Test.lean`, and a method
+`assert` hides the function of `<cassert>`.
+
+Open. The dynamic rule CallThis keeps the opposite order, it requires that
+no function of the program and no header has the name. It applies only to a
+program that was not annotated, which `run` never evaluates, since
+`annotate` rewrites such a call into `this->f(…)`. The evaluator has no
+static class, so the order of C++ would need the class of the member body in
+ρ or in the call.
+
 ## Finding 4. Fixed fuel
 
 `fn`, `cls` and `annotate` run on `typingFuel`, 10⁶. The functions on terms
@@ -216,8 +242,10 @@ is fixed, and gives the uniqueness the composition with `run_sound` needs.
    `DecidableEq Ty` by hand with a lawful `BEq`, the other opaque `BEq`
    instances likewise, and `Program.chain` without `partial`. Done,
    commit `fbe1adc`.
-2. Fix Finding 2 on both sides, with a test of the program above. Done.
-3. Decide Finding 3 from N4659 §6.4.1 and fix both sides.
+2. Fix Finding 2 on both sides, with a test of the program above. Done,
+   commit `ecbd9dc`.
+3. Decide Finding 3 from N4659 §6.4.1 and fix both sides. Done, member
+   first, on the static side.
 4. Prove the agreement lemmas and fuel monotonicity, `Semantics/TypingAgree.lean`.
 5. Prove the soundness of route 1, `Semantics/TypingSound.lean`, then
    `check_sound` for `ProgramOk (annotate p)`.
@@ -230,6 +258,6 @@ is fixed, and gives the uniqueness the composition with `run_sound` needs.
 ## Open choices
 
 1. Steps 1 to 5 alone, or the whole plan with route 2.
-2. The order of Finding 3, library first or member first.
-3. Fuel premise or fuel from the size of the program, Finding 4.
-4. Remedy 1 or 2 for T-Overload.
+2. Fuel premise or fuel from the size of the program, Finding 4.
+3. Remedy 1 or 2 for T-Overload.
+4. Whether the dynamic rule CallThis follows the order of C++, Finding 3.

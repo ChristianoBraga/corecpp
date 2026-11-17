@@ -29,7 +29,7 @@ Let $`f \mapsto \tau\ f(\tau_1\,x_1, \ldots, \tau_k\,x_k)\ \{c\}` be in the prog
 
 Each argument is checked at the type of its parameter by the judgment $`\Gamma \vdash e \lhd \tau` of {bpref "fun_accept"}[], so that a lambda may be an argument. A variable `f` of a `std::function` type in $`\Gamma` hides the function named `f`, and the call is then {bpref "fun_callfn"}[].
 
-$$`\dfrac{f \notin \Gamma \qquad \Gamma \vdash e_i \lhd \tau_i \quad (1 \le i \le k)}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
+$$`\dfrac{f \notin \Gamma \qquad f \text{ no method of } \Gamma(\mathtt{this}) \qquad \Gamma \vdash e_i \lhd \tau_i \quad (1 \le i \le k)}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
 
 $$`\dfrac{\begin{array}{c} f \notin \rho \qquad \rho, \sigma'_{i-1} \vdash e_i \Rightarrow r_i, \sigma_i \quad \mathrm{rd}(\sigma_i, r_i) = v_i \quad (\ell_i, \sigma'_i) = \mathrm{alloc}(\sigma_i, v_i) \quad (1 \le i \le k,\ \sigma'_0 = \sigma) \\ \rho_f = [x_1 \mapsto \ell_1, \ldots, x_k \mapsto \ell_k] \qquad \rho_f, \sigma'_k \vdash c \Rightarrow \kappa, \rho', \sigma'' \qquad \mathsf{Returns}(\sigma'', \kappa, \tau, r) \end{array}}{\rho, \sigma \vdash f(e_1, \ldots, e_k) \Rightarrow r, \sigma'' \setminus (\{\ell_1, \ldots, \ell_k\} \cup \mathrm{fresh}(\rho_f, \rho'))}\;\textsf{(Call)}`
 
@@ -49,7 +49,7 @@ The rule above is the case in which every parameter is by value, and {bpref "par
 :::definition "param_ref" (parent := "abstraction") (lean := "CoreCpp.Param, CoreCpp.Typing.expr, CoreCpp.Eval.expr, CoreCpp.Env.alias, CoreCpp.Semantics.HasType, CoreCpp.Semantics.Eval, CoreCpp.Semantics.CheckArgs, CoreCpp.Semantics.Bind") (uses := "fun_call, judg_ty_lval, judg_ev_expr, dom_env")
 A parameter $`\tau_j\&\ x_j` receives the location of its argument, which must be an lvalue of exactly the type $`\tau_j`, so its result is $`\mathsf{lval}\,\ell_j`. The binding of $`x_j` in the function environment is an alias, as in a local reference, and the return does not free it. In $`\Gamma` the parameter has the type of its referent.
 
-$$`\dfrac{f \notin \Gamma \qquad \Gamma \vdash e_i \lhd \tau_i \ \text{for each } p_i = \tau_i \qquad \Gamma \vdash_{\ell} e_j : \tau_j \ \text{for each } p_j = \tau_j\&}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
+$$`\dfrac{f \notin \Gamma \qquad f \text{ no method of } \Gamma(\mathtt{this}) \qquad \Gamma \vdash e_i \lhd \tau_i \ \text{for each } p_i = \tau_i \qquad \Gamma \vdash_{\ell} e_j : \tau_j \ \text{for each } p_j = \tau_j\&}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
 
 $$`\dfrac{\begin{array}{c} f \notin \rho \qquad \text{for each } i \text{ left to right, } \sigma'_0 = \sigma \\ p_i = \tau_i \colon \ \rho, \sigma'_{i-1} \vdash e_i \Rightarrow r_i, \sigma_i \quad \mathrm{rd}(\sigma_i, r_i) = v_i \quad (\ell_i, \sigma'_i) = \mathrm{alloc}(\sigma_i, v_i) \\ p_i = \tau_i\& \colon \ \rho, \sigma'_{i-1} \vdash e_i \Rightarrow \mathsf{lval}\,\ell_i, \sigma'_i \\ \rho_f = [x_1 \mapsto \ell_1, \ldots, x_k \mapsto \ell_k] \qquad \rho_f, \sigma'_k \vdash c \Rightarrow \kappa, \rho', \sigma'' \qquad \mathsf{Returns}(\sigma'', \kappa, \tau, r) \end{array}}{\rho, \sigma \vdash f(e_1, \ldots, e_k) \Rightarrow r, \sigma'' \setminus (\{\ell_i \mid p_i \text{ by value}\} \cup \mathrm{fresh}(\rho_f, \rho'))}\;\textsf{(Call)}`
 
@@ -140,7 +140,7 @@ Every typing rule and every evaluation rule of this chapter, in the order of its
 
 *Call*
 
-$$`\dfrac{f \notin \Gamma \qquad \Gamma \vdash e_i \lhd \tau_i \quad (1 \le i \le k)}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
+$$`\dfrac{f \notin \Gamma \qquad f \text{ no method of } \Gamma(\mathtt{this}) \qquad \Gamma \vdash e_i \lhd \tau_i \quad (1 \le i \le k)}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
 
  
 
@@ -152,7 +152,7 @@ $$`\dfrac{}{\mathsf{Returns}(\sigma, \mathsf{normal}, \mathsf{void}, \mathsf{val
 
 *Parameters by reference*
 
-$$`\dfrac{f \notin \Gamma \qquad \Gamma \vdash e_i \lhd \tau_i \ \text{for each } p_i = \tau_i \qquad \Gamma \vdash_{\ell} e_j : \tau_j \ \text{for each } p_j = \tau_j\&}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
+$$`\dfrac{f \notin \Gamma \qquad f \text{ no method of } \Gamma(\mathtt{this}) \qquad \Gamma \vdash e_i \lhd \tau_i \ \text{for each } p_i = \tau_i \qquad \Gamma \vdash_{\ell} e_j : \tau_j \ \text{for each } p_j = \tau_j\&}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Call)}`
 
  
 

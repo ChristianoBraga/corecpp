@@ -57,9 +57,9 @@ $$`\dfrac{x \notin \Gamma \qquad \Gamma(\mathtt{this}) = C* \qquad \Gamma \vdash
 
 $$`\dfrac{x \notin \Gamma \qquad \Gamma(\mathtt{this}) = C* \qquad \Gamma \vdash_{\ell} \mathtt{this}\mathtt{->}x : \tau}{\Gamma \vdash_{\ell} x : \tau}\;\textsf{(T-LocVarField)}`
 
-The same holds of a call. An unqualified name that is neither a variable nor a function of the program is a member of the receiver. The evaluator also requires that no header declares the name. The annotation of {bpref "cls_annotate"}[] rewrites such a call into `this->f(…)`, so CallThis applies only when the evaluator receives a program that was not annotated, which `run` never passes it.
+The same holds of a call. An unqualified name that is not a variable and names a method of the class of `this`, or of a base, is a member of the receiver, and it hides a function of the program or of a header of the same name. Unqualified lookup searches the class before the namespace (N4659 §6.4.1 ¶8, p. 52), and a class member it finds leaves no declaration for argument dependent lookup (N4659 §6.4.2 ¶3, p. 55). The evaluator keeps the opposite order, CallThis requires that the name is no function of the program and that no header declares it. The annotation of {bpref "cls_annotate"}[] rewrites such a call into `this->f(…)`, so CallThis applies only when the evaluator receives a program that was not annotated, which `run` never passes it.
 
-$$`\dfrac{\begin{array}{c} f \notin \Gamma\qquad f \text{ is no function of the program}\qquad \Gamma(\mathtt{this}) = C* \\ \Gamma \vdash \mathtt{this}\mathtt{->}f(e_1, \ldots, e_k) : \tau \end{array}}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-CallThis)}`
+$$`\dfrac{\begin{array}{c} f \notin \Gamma\qquad \Gamma(\mathtt{this}) = C*\qquad C \text{ has a method } f \\ \Gamma \vdash \mathtt{this}\mathtt{->}f(e_1, \ldots, e_k) : \tau \end{array}}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-CallThis)}`
 
 $$`\dfrac{\rho(\mathtt{this}) = \ell}{\rho, \sigma \vdash \mathtt{this} \Rightarrow \mathsf{val}(\mathsf{loc}\,\ell), \sigma}\;\textsf{(This)}`
 
@@ -168,7 +168,7 @@ $$`\dfrac{x \notin \Gamma \qquad \Gamma(\mathtt{this}) = C* \qquad \Gamma \vdash
 
 $$`\dfrac{x \notin \Gamma \qquad \Gamma(\mathtt{this}) = C* \qquad \Gamma \vdash_{\ell} \mathtt{this}\mathtt{->}x : \tau}{\Gamma \vdash_{\ell} x : \tau}\;\textsf{(T-LocVarField)}`
 
-$$`\dfrac{\begin{array}{c} f \notin \Gamma\qquad f \text{ is no function of the program}\qquad \Gamma(\mathtt{this}) = C* \\ \Gamma \vdash \mathtt{this}\mathtt{->}f(e_1, \ldots, e_k) : \tau \end{array}}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-CallThis)}`
+$$`\dfrac{\begin{array}{c} f \notin \Gamma\qquad \Gamma(\mathtt{this}) = C*\qquad C \text{ has a method } f \\ \Gamma \vdash \mathtt{this}\mathtt{->}f(e_1, \ldots, e_k) : \tau \end{array}}{\Gamma \vdash f(e_1, \ldots, e_k) : \tau}\;\textsf{(T-CallThis)}`
 
  
 

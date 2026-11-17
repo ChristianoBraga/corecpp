@@ -110,6 +110,11 @@ int main() { return factorial(5); }"
 #eval (parseStd "class A { public: int v; A(int x, int x) { v = x; } }; int main() { return 0; }").map check
 #eval (parseStd "int main() { std::function<int(int, int)>* f = new std::function<int(int, int)>([=](int x, int x) -> int { return x; }); return 0; }").map check
 
+-- inside a member body a method hides a function of the program and a
+-- function of a header of one name (N4659 §6.4.1 ¶8), so both give 2 and 5
+#eval prog "int f(int n) { return 100; } class A { public: int f(int n) { return n + 1; } int g() { return f(1); } }; int main() { A* a = new A(); return a->g(); }"
+#eval (parseUnit [("void assert(bool condition);", true), ("class A { public: int assert(int n) { return n; } int g() { return assert(5); } }; int main() { A* a = new A(); return a->g(); }", false)]).map run
+
 -- derivation trace of a small program
 #eval do
   let p ← parseStd "int main() { int x = 1; x = x + 41; return x; }"

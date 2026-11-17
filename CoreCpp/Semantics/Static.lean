@@ -335,18 +335,22 @@ inductive HasType (p : Program) : TEnv → Expr → Ty → Prop where
       Γ ⊢ .call f es sig : τ
 
   /-- See `Program.pickFun`. The uniqueness of the candidate, rule T-Overload,
-  is the work of the type checker. -/
+  is the work of the type checker. Inside a member body no method of the class
+  has the name, see T-CallThis. -/
   | call
       (hρ : Γ.lookup f = none)
+      (hm : ∀ c, Γ.self = some c → p.findMethods c f = [])
       (hf : p.pickFun f sig = some fn)
       (hn : fn.params.length = es.length)
       (ha : CheckArgs p Γ fn.params es) :
     -- ───────────────────────────── (T-Call)
       Γ ⊢ .call f es sig : fn.ret
 
-  /-- The last premise but one is the relation `call` of the module of f. -/
+  /-- The last premise but one is the relation `call` of the module of f.
+  Inside a member body no method of the class has the name, see T-CallThis. -/
   | callLib
       (hρ : Γ.lookup f = none)
+      (hm : ∀ c, Γ.self = some c → p.findMethods c f = [])
       (hf : p.funsNamed f = [])
       (hd : (f, es.length) ∈ p.libDecls)
       (hS : staticOf f = some S)
@@ -355,10 +359,13 @@ inductive HasType (p : Program) : TEnv → Expr → Ty → Prop where
     -- ───────────────────────── (T-CallLib)
       Γ ⊢ .call f es sig : τ
 
-  /-- An unqualified method name inside a member body. -/
+  /-- An unqualified method name inside a member body. A method of the class
+  or of a base hides a function of the program and a function of a header of
+  one name, as unqualified lookup searches the class before the namespace
+  (N4659 §6.4.1 ¶8, p. 52) and a class member found leaves no set for
+  argument dependent lookup (N4659 §6.4.2 ¶3, p. 55). -/
   | callThis
       (hρ : Γ.lookup f = none)
-      (hf : p.funsNamed f = [])
       (hs : Γ.self = some c)
       (hm : p.findMethods c f ≠ [])
       (h : Γ ⊢ .methodCall .this true f es none none : τ) :

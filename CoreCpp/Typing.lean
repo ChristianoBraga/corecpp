@@ -498,7 +498,7 @@ def expr (fuel : Nat) (p : Program) (Γ : TEnv) (e : Expr) : T Ty :=
         ─────────────────────────────────────────────────────────── (T-CallFn)     a reference f to a
         Γ ⊢ f(e₁, …, eₖ) : τ                                                        std::function hides the
                                                                                    function named f
-        f ∉ Γ    f ↦ (τ f (τ₁ x₁, …, τₖ xₖ) { c }), the overload T-Overload selects
+        f ∉ Γ    f no method of Γ(this)    f ↦ (τ f (τ₁ x₁, …, τₖ xₖ) { c }), the overload T-Overload selects
         Γ ⊢ eᵢ ◁ τᵢ for each parameter by value    Γ ⊢ₗ eⱼ : τⱼ for each parameter τⱼ& xⱼ
         ────────────────────────────────────────────────────────────────────────────── (T-Call)
         Γ ⊢ f(e₁, …, eₖ) : τ                                                         -/
@@ -506,21 +506,27 @@ def expr (fuel : Nat) (p : Program) (Γ : TEnv) (e : Expr) : T Ty :=
       match Γ.lookup f with
       | some t => callValue fuel p Γ (.var f) t es
       | none =>
-        if (p.funsNamed f).isEmpty && p.libDecls.any (·.1 == f) then
-          /-  f declared by a header    Γ ⊢_f f : τ₁ × … × τₖ → τ    Γ ⊢ eᵢ ◁ τᵢ
+        /-  f ∉ Γ    Γ(this) = C*    C has a method f    Γ ⊢ this->f(e₁, …, eₖ) : τ
+            ──────────────────────────────────────────────────────────────── (T-CallThis)
+            Γ ⊢ f(e₁, …, eₖ) : τ
+
+            Inside a member body a method of the class, or of a base, hides a
+            function of the program and a function of a header of one name,
+            as unqualified lookup searches the class before the namespace
+            (N4659 §6.4.1 ¶8, p. 52) and a class member found leaves no set
+            for argument dependent lookup (N4659 §6.4.2 ¶3, p. 55).          -/
+        let member := match Γ.self with
+          | some c => !(p.findMethods c f).isEmpty
+          | none => false
+        if member then methodCall fuel p Γ .this true f es
+        else if (p.funsNamed f).isEmpty && p.libDecls.any (·.1 == f) then
+          /-  f no method of Γ(this), declared by a header    Γ ⊢_f f : τ₁ × … × τₖ → τ    Γ ⊢ eᵢ ◁ τᵢ
               ──────────────────────────────────────────────────────── (T-CallLib)
               Γ ⊢ f(e₁, …, eₖ) : τ                                                          -/
           let S ← staticsOf p f
           let some (ps, r) := S.call | throw (.library s!"{f} is not a function of the library")
           acceptArgs fuel p Γ f ps es
           return r
-        else if (p.funsNamed f).isEmpty then
-          /-  f ∉ Γ    f not a function    Γ(this) = C*    Γ ⊢ this->f(e₁, …, eₖ) : τ
-              ──────────────────────────────────────────────────────────────────── (T-CallThis)
-              Γ ⊢ f(e₁, …, eₖ) : τ                                                        -/
-          match Γ.self with
-          | some c => if !(p.findMethods c f).isEmpty then methodCall fuel p Γ .this true f es else throw (.undeclaredFunction f)
-          | none => throw (.undeclaredFunction f)
         else return (← resolveFun fuel p Γ f es).ret
     /-  Γ ⊢ e : std::function<τ(τ₁, …, τₖ)>    Γ ⊢ eᵢ ◁ τᵢ for each i
         ─────────────────────────────────────────────────────────── (T-CallFn)
@@ -1247,7 +1253,7 @@ def annExpr (fuel : Nat) (p : Program) (Γ : TEnv) (e : Expr) : T Expr :=
     | .cond a b c => return .cond (← annExpr fuel p Γ a) (← annExpr fuel p Γ b) (← annExpr fuel p Γ c)
     | .call f es _ => do
       let es' ← es.mapM (annExpr fuel p Γ)
-      if (Γ.lookup f).isNone && (p.funsNamed f).isEmpty then
+      if (Γ.lookup f).isNone then
         if let some c := Γ.self then
           if !(p.findMethods c f).isEmpty then return ← annMethod fuel p Γ .this true f es'
       if (Γ.lookup f).isSome then return .call f es' none
