@@ -23,7 +23,83 @@ inductive Ty where
   | lib (name : String) (args : List Ty)
   | fn (ret : Ty) (params : List Ty)
   | nullT
-  deriving Repr, BEq, Inhabited
+  deriving Repr, Inhabited
+
+/-! The equality of types, by structural recursion so that the kernel reduces
+it. The handler of `deriving BEq` gives an opaque function on a nested
+inductive type, and `deriving DecidableEq` does not apply to one. -/
+
+mutual
+/-- The equality of two types. -/
+def Ty.beq : Ty → Ty → Bool
+  | .int, .int | .bool, .bool | .void, .void | .nullT, .nullT => true
+  | .cls a, .cls b => a == b
+  | .ptr a, .ptr b => Ty.beq a b
+  | .lib n as, .lib m bs => n == m && Ty.beqList as bs
+  | .fn r as, .fn s bs => Ty.beq r s && Ty.beqList as bs
+  | _, _ => false
+
+/-- The equality of two lists of types, element by element. -/
+def Ty.beqList : List Ty → List Ty → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Ty.beq a b && Ty.beqList as bs
+  | _, _ => false
+end
+
+mutual
+theorem Ty.eq_of_beq : ∀ {a b : Ty}, Ty.beq a b = true → a = b
+  | .int, .int, _ | .bool, .bool, _ | .void, .void, _ | .nullT, .nullT, _ => rfl
+  | .cls a, .cls b, h => by simp [Ty.beq] at h; rw [h]
+  | .ptr a, .ptr b, h => by simp [Ty.beq] at h; rw [Ty.eq_of_beq h]
+  | .lib n as, .lib m bs, h => by
+    simp [Ty.beq] at h; rw [h.1, Ty.eqList_of_beqList h.2]
+  | .fn r as, .fn s bs, h => by
+    simp [Ty.beq] at h; rw [Ty.eq_of_beq h.1, Ty.eqList_of_beqList h.2]
+  | .int, .bool, h | .int, .void, h | .int, .cls _, h | .int, .ptr _, h
+  | .int, .lib .., h | .int, .fn .., h | .int, .nullT, h
+  | .bool, .int, h | .bool, .void, h | .bool, .cls _, h | .bool, .ptr _, h
+  | .bool, .lib .., h | .bool, .fn .., h | .bool, .nullT, h
+  | .void, .int, h | .void, .bool, h | .void, .cls _, h | .void, .ptr _, h
+  | .void, .lib .., h | .void, .fn .., h | .void, .nullT, h
+  | .cls _, .int, h | .cls _, .bool, h | .cls _, .void, h | .cls _, .ptr _, h
+  | .cls _, .lib .., h | .cls _, .fn .., h | .cls _, .nullT, h
+  | .ptr _, .int, h | .ptr _, .bool, h | .ptr _, .void, h | .ptr _, .cls _, h
+  | .ptr _, .lib .., h | .ptr _, .fn .., h | .ptr _, .nullT, h
+  | .lib .., .int, h | .lib .., .bool, h | .lib .., .void, h | .lib .., .cls _, h
+  | .lib .., .ptr _, h | .lib .., .fn .., h | .lib .., .nullT, h
+  | .fn .., .int, h | .fn .., .bool, h | .fn .., .void, h | .fn .., .cls _, h
+  | .fn .., .ptr _, h | .fn .., .lib .., h | .fn .., .nullT, h
+  | .nullT, .int, h | .nullT, .bool, h | .nullT, .void, h | .nullT, .cls _, h
+  | .nullT, .ptr _, h | .nullT, .lib .., h | .nullT, .fn .., h => by simp [Ty.beq] at h
+
+theorem Ty.eqList_of_beqList : ∀ {as bs : List Ty}, Ty.beqList as bs = true → as = bs
+  | [], [], _ => rfl
+  | a :: as, b :: bs, h => by
+    simp [Ty.beqList] at h; rw [Ty.eq_of_beq h.1, Ty.eqList_of_beqList h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [Ty.beqList] at h
+end
+
+mutual
+theorem Ty.beq_refl : ∀ a : Ty, Ty.beq a a = true
+  | .int | .bool | .void | .nullT => rfl
+  | .cls a => by simp [Ty.beq]
+  | .ptr a => by simp [Ty.beq, Ty.beq_refl a]
+  | .lib n as => by simp [Ty.beq, Ty.beqList_refl as]
+  | .fn r as => by simp [Ty.beq, Ty.beq_refl r, Ty.beqList_refl as]
+
+theorem Ty.beqList_refl : ∀ as : List Ty, Ty.beqList as as = true
+  | [] => rfl
+  | a :: as => by simp [Ty.beqList, Ty.beq_refl a, Ty.beqList_refl as]
+end
+
+instance : BEq Ty := ⟨Ty.beq⟩
+
+instance : LawfulBEq Ty where
+  eq_of_beq := Ty.eq_of_beq
+  rfl := Ty.beq_refl _
+
+instance : DecidableEq Ty := fun a b =>
+  if h : Ty.beq a b then isTrue (Ty.eq_of_beq h) else isFalse fun e => h (e ▸ Ty.beq_refl a)
 
 /-- The type as the design writes it, which is also the name a template
 instantiation carries, `Stack<int>`, so the source and the expanded class
@@ -351,8 +427,9 @@ def Program.lookupClass (p : Program) (c : String) : Option ClassDecl :=
 
 /-- The chain of a class, the class itself, its base, the base of the base
 and so on. A cycle or an unknown base ends the chain, and the type checker
-rejects both. The fuel bounds the length of the chain at 64 classes. -/
-partial def Program.chain (p : Program) (c : String) (fuel : Nat := 64) : List ClassDecl :=
+rejects both. The fuel bounds the length of the chain at 64 classes, and the
+recursion is structural on it. -/
+def Program.chain (p : Program) (c : String) (fuel : Nat := 64) : List ClassDecl :=
   match fuel, p.lookupClass c with
   | 0, _ | _, none => []
   | fuel + 1, some cd =>
