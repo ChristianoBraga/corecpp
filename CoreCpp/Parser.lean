@@ -381,7 +381,7 @@ An `Args` after a variable is the call `f(…)`, of the function named `f`, of t
 `std::function` a reference `f` names or of the method `f` of `this`, and after
 any other postfix expression it is the call of the `std::function` that
 expression denotes, `callFn`, as in `(*f)(ē)`. The forms `.m(…)`
-and `->m(…)` are method calls, with the static class left for the type checker, and
+and `->m(…)` are method calls, with the static type left for the type checker, and
 a field access never takes `Args` directly. -/
 partial def postfixExpr : P Expr := do
   let mut e ← primary

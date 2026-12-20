@@ -75,9 +75,9 @@ the dynamic domains.
 
 - A store typing Σ, a finite map from locations to types, and the value
   judgment Σ ⊢ v : τ. Integers, booleans, `void`, `null` at every pointer
-  type, `loc ℓ` at `C*` when σ(ℓ) is an object whose tag is a subclass of
+  type, `loc ℓ` at `C*` when σ(ℓ) is an object whose dynamic type is a subclass of
   C, and `lib L ℓ̄` at its template instance.
-- Well formed objects. The tag names a class of the program, and the fields
+- Well formed objects. The dynamic type names a class of the program, and the fields
   of `obj T […]` are those of the chain of T, each at a location of its
   declared type.
 - The library. A vector holds locations of its element type. A

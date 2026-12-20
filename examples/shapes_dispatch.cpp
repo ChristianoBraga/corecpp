@@ -1,5 +1,5 @@
 // Core C++ example, inheritance and dispatch. Single inheritance, a virtual method redefined with
-// override, subsumption of Square* to Shape*, dispatch by the class tag of
+// override, subsumption of Square* to Shape*, dispatch by the dynamic type of
 // the object, and a namespace. The virtual destructor lets delete through the
 // base pointer reach the object. Exit code 16.
 namespace Geometry {

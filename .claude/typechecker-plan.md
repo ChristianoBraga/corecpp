@@ -111,7 +111,7 @@ Open. The dynamic rule CallThis keeps the opposite order, it requires that
 no function of the program and no header has the name. It applies only to a
 program that was not annotated, which `run` never evaluates, since
 `annotate` rewrites such a call into `this->f(…)`. The evaluator has no
-static class, so the order of C++ would need the class of the member body in
+static type, so the order of C++ would need the class of the member body in
 ρ or in the call.
 
 ## Finding 4. Fixed fuel

@@ -37,7 +37,7 @@ of `this`. A pointer to a derived class is accepted where a pointer to its
 base is expected, subsumption, the only conversion between class types. A
 derived class redefines a method only when the base declares it `virtual`,
 and then marks it `override`, so the method reached from the static type and
-the one reached from the class tag coincide for every non virtual method.
+the one reached from the dynamic type coincide for every non virtual method.
 
 Functions and methods are overloaded by the type of the arguments. A name
 denotes an overload set, and a call selects the candidate that accepts the
@@ -56,7 +56,7 @@ A use of the library, `new std::vector<τ>(n)`, `v[i]`, `delete v` and
 whose static functions give the signatures of the uses, the premises of the
 rules T-NewLib, T-IndexLib, T-LocIndexLib, T-DeleteLib and T-CallLib.
 
-After checking, `annotate` fills in the static class of every method call,
+After checking, `annotate` fills in the static type of every method call,
 the signature of the overload every call selects and the `delete`s, the data
 the evaluator needs for dispatch and for the destructor check, since ρ and σ
 carry no types.
@@ -1204,15 +1204,15 @@ def check (p₀ : Program) : Except TypeError Unit := do
 
 namespace Typing
 
-/-! ## Static classes and chosen overloads, for the evaluator
+/-! ## Static types and chosen overloads, for the evaluator
 
-The evaluator dispatches a method call by the class tag of the receiver when
-the method is virtual, and otherwise runs the method of the static class of
-the receiver, and `delete` through a pointer needs the static class to check
-that the destructor is virtual when the tag differs. A call also needs the
+The evaluator dispatches a method call by the dynamic type of the receiver when
+the method is virtual, and otherwise runs the method of the static type of
+the receiver, and `delete` through a pointer needs the static type to check
+that the destructor is virtual when the dynamic type differs. A call also needs the
 signature of the overload the type checker selected, since a name may denote
 several functions or methods. Neither ρ nor σ carries types, so `annotate`
-writes the static class and the signature into the tree after the program has
+writes the static type and the signature into the tree after the program has
 been checked, and rewrites an operator on a class operand and the indexing of an
 object into the call of the member. -/
 
@@ -1314,7 +1314,7 @@ def annCmds (fuel : Nat) (p : Program) (τᵣ : Ty) (Γ : TEnv) (cs : List Cmd) 
 
 end
 
-/-- The program with the static classes and the chosen overloads filled
+/-- The program with the static types and the chosen overloads filled
 in. Fails only on an ill typed program, which
 `check` rejects first. -/
 def annotate (p₀ : Program) : T Program := do

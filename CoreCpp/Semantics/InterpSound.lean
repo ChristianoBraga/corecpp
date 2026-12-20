@@ -696,12 +696,12 @@ theorem Sound.cmd : ∀ p ρ σ c, Ok (cmd (n + 1) p ρ σ c) fun r => Exec p ρ
         refine ok_bind ok_fnsOf fun F hF => ok_bind ok_libStep fun σ₁ ⟨r', hk⟩ => ok_pure ?_
         obtain ⟨M, hM, hd⟩ := lib_delete hF hk
         exact .deleteLib h hv hread hM hd
-      · rename_i tag flds hread
+      · rename_i dynType flds hread
         split
         · exact ok_throw_bind
         · rename_i hvd
           let I : List ClassDecl → Store → Prop := fun rest σk =>
-            ∀ σ', Dtors p ρ σk l rest σ' → Dtors p ρ σ₀ l (p.chain tag) σ'
+            ∀ σ', Dtors p ρ σk l rest σ' → Dtors p ρ σ₀ l (p.chain dynType) σ'
           refine ok_bind (ok_mono (ok_forIn I ?_ _ _ fun _ h => h) fun σk hk => hk _ .nil) fun σ₁ hd => ok_pure ?_
           · intro cd cds σk hI
             split
@@ -710,7 +710,7 @@ theorem Sound.cmd : ∀ p ρ σ c, Ok (cmd (n + 1) p ρ σ c) fun r => Exec p ρ
             · rename_i hdt
               exact ok_pure fun σ'' hs => hI _ (.skip (by revert hdt; cases cd.dtor <;> simp) hs)
           · refine .delete h hv hread ?_ hd
-            by_cases hs : st.getD tag = tag
+            by_cases hs : st.getD dynType = dynType
             · exact .inl hs
             · right; simp at hvd; exact hvd hs
       · exact ok_throw

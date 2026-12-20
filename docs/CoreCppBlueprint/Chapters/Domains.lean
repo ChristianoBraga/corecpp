@@ -42,11 +42,11 @@ A location $`\ell` is a natural number. The store keeps a counter of the next fr
 :::
 
 :::definition "dom_val" (parent := "domains") (lean := "CoreCpp.Val, CoreCpp.Ty.default") (uses := "dom_int32, dom_loc")
-The values are $`\mathsf{int}\,n`, $`\mathsf{bool}\,b`, $`\mathsf{void}`, the pointer $`\mathsf{loc}\,\ell`, the value $`\mathsf{null}` of `nullptr`, the object $`\mathsf{obj}\,C\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n]`, a record of one location per field with its class tag, and the instance $`\mathsf{lib}\,L\,[\ell_0, \ldots, \ell_{n-1}]` of an object type $`L` of the library, such as a vector, with one location per element, {bpref "std_vector"}[].
+The values are $`\mathsf{int}\,n`, $`\mathsf{bool}\,b`, $`\mathsf{void}`, the pointer $`\mathsf{loc}\,\ell`, the value $`\mathsf{null}` of `nullptr`, the object $`\mathsf{obj}\,C\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n]`, a record of one location per field with its dynamic type, and the instance $`\mathsf{lib}\,L\,[\ell_0, \ldots, \ell_{n-1}]` of an object type $`L` of the library, such as a vector, with one location per element, {bpref "std_vector"}[].
 
 The value $`\mathsf{void}` is the result of a call to a function without return value. The closure is a value too, {bpref "dom_closure"}[].
 
-The tag of an object is the class that `new` names when it creates the object. Its fields are those of the whole chain of classes, the root base first. The tag decides the dispatch of virtual methods and the destructors that `delete` runs. Objects and instances of object types of the library live in the store at their own location, and a program reaches them only through pointers and references.
+The dynamic type of an object is the class that `new` names when it creates the object. Its fields are those of the whole chain of classes, the root base first. The dynamic type decides the dispatch of virtual methods and the destructors that `delete` runs. Objects and instances of object types of the library live in the store at their own location, and a program reaches them only through pointers and references.
 
 The default value of a type, which `new` gives to every field and to every element of a vector, is $`\mathsf{int}\,0`, $`\mathsf{bool}\,\mathtt{false}` or $`\mathsf{null}`.
 :::
@@ -84,7 +84,7 @@ A `std::function` object of {bpref "std_function"}[] holds a closure in its one 
 :::
 
 :::definition "dom_res" (parent := "domains") (lean := "CoreCpp.Res, CoreCpp.Res.rd, CoreCpp.Eval.rd, CoreCpp.Eval.lvalOf") (uses := "dom_val, dom_loc, dom_store")
-The result $`r` of an expression is $`\mathsf{val}\,v` or $`\mathsf{lval}\,\ell`, after the value categories of C++17. A glvalue is an expression whose evaluation determines the identity of an object, and a prvalue is one whose evaluation computes a value (N4659 §6.10 paragraph 1). An lvalue yields the location of the object it designates, $`\mathsf{lval}\,\ell`, and every other expression yields its value, $`\mathsf{val}\,v`. The tag keeps the location of an object apart from a pointer value. The variable `p` yields $`\mathsf{lval}\,\rho(p)` and `new C()` yields $`\mathsf{val}(\mathsf{loc}\,\ell)`.
+The result $`r` of an expression is $`\mathsf{val}\,v` or $`\mathsf{lval}\,\ell`, after the value categories of C++17. A glvalue is an expression whose evaluation determines the identity of an object, and a prvalue is one whose evaluation computes a value (N4659 §6.10 paragraph 1). An lvalue yields the location of the object it designates, $`\mathsf{lval}\,\ell`, and every other expression yields its value, $`\mathsf{val}\,v`. The constructor of the result keeps the location of an object apart from a pointer value. The variable `p` yields $`\mathsf{lval}\,\rho(p)` and `new C()` yields $`\mathsf{val}(\mathsf{loc}\,\ell)`.
 
 The conversion $`\mathrm{rd}(\sigma, r)` gives the value of a result. A glvalue in a context where a prvalue is expected is converted to a prvalue (N4659 §6.10 paragraph 3), and the lvalue‑to‑rvalue conversion reads the object (N4659 §7.1 paragraph 1). A location outside the store has no value, so a rule with the premise $`\mathrm{rd}(\sigma, r) = v` has no derivation there and the evaluator gives `error`.
 

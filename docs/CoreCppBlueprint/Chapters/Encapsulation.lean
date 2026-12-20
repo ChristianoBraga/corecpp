@@ -16,11 +16,11 @@ set_option verso.blueprint.foldCodeBlocks true
 
 #doc (Manual) "Encapsulation" =>
 
-Classes with `public` and `private` sections, methods, constructors run by `new`, destructors run by `delete`, `this`, single inheritance, subsumption, dispatch by the class tag for `virtual` methods and namespaces.
+Classes with `public` and `private` sections, methods, constructors run by `new`, destructors run by `delete`, `this`, single inheritance, subsumption, dispatch by the dynamic type for `virtual` methods and namespaces.
 
-An abstract data type is a public signature over a private representation, and visibility is a typing rule. Objects are still records of locations with a tag, created by `new` and never copied, and the destructor runs only on `delete`.
+An abstract data type is a public signature over a private representation, and visibility is a typing rule. Objects are still records of locations with a dynamic type, created by `new` and never copied, and the destructor runs only on `delete`.
 
-The type checker writes the static class of every receiver and of every `delete` into the tree, since $`\rho` and $`\sigma` carry no types.
+The type checker writes the static type of every receiver and of every `delete` into the tree, since $`\rho` and $`\sigma` carry no types.
 
 :::group "encapsulation"
 Abstract data types, objects, classes and inheritance.
@@ -71,7 +71,7 @@ $$`\dfrac{\begin{array}{c} f \notin \rho\qquad f \text{ is no function of the pr
 # Objects
 
 :::definition "cls_new" (parent := "encapsulation") (lean := "CoreCpp.Typing.expr, CoreCpp.Eval.expr, CoreCpp.Program.allFields, CoreCpp.Program.chain, CoreCpp.Semantics.HasType, CoreCpp.Semantics.Eval, CoreCpp.Semantics.Ctors") (uses := "expr_new, cls_decl, cls_member, dom_store")
-The expression `new C(args)` allocates one location per field of the whole chain of $`C`, the root base first, and then the tagged record. It runs the constructors from the root base down, each with `this` bound to the object. The constructor of $`C` receives the arguments and the others none, since there are no initialiser lists.
+The expression `new C(args)` allocates one location per field of the whole chain of $`C`, the root base first, and then the record, whose dynamic type is $`C`. It runs the constructors from the root base down, each with `this` bound to the object. The constructor of $`C` receives the arguments and the others none, since there are no initialiser lists.
 
 A class without a constructor is created by `new C()` and keeps the default values.
 
@@ -89,13 +89,13 @@ The predicate $`\mathsf{Returns}` of {bpref "fun_call"}[] gives the result, read
 :::
 
 :::definition "cls_method" (parent := "encapsulation") (lean := "CoreCpp.Typing.methodCall, CoreCpp.Eval.expr, CoreCpp.Eval.resolve, CoreCpp.Program.findMethod, CoreCpp.Semantics.MethodSel, CoreCpp.Semantics.Eval, CoreCpp.Program.resolve, CoreCpp.Semantics.CallMethod") (uses := "cls_member, cls_visible, cls_dispatch, judg_ty_expr, judg_ev_expr")
-A method call `e.m(args)` needs a receiver of class type and `e->m(args)` a receiver of pointer type. The method is the nearest $`m` in the chain of the static class of the receiver, it must be visible, and the arguments are checked as in a call. An unqualified call `m(args)` inside a member body is `this->m(args)`. The result is a value for a method declared $`\tau` and a location for a method declared $`\tau\&`, {bpref "op_refret"}[]. One rule covers both, since the member gives the result its declaration prescribes.
+A method call `e.m(args)` needs a receiver of class type and `e->m(args)` a receiver of pointer type. The method is the nearest $`m` in the chain of the static type of the receiver, it must be visible, and the arguments are checked as in a call. An unqualified call `m(args)` inside a member body is `this->m(args)`. The result is a value for a method declared $`\tau` and a location for a method declared $`\tau\&`, {bpref "op_refret"}[]. One rule covers both, since the member gives the result its declaration prescribes.
 
 $$`\dfrac{\begin{array}{c} \Gamma \vdash e : C\qquad C \text{ has } \tau\ m(p_1\,x_1, \ldots, p_k\,x_k) \text{ visible from } \Gamma \\ \text{arguments as in T-Call} \end{array}}{\Gamma \vdash e.m(e_1, \ldots, e_k) : \tau}\;\textsf{(T-Method)}`
 
 $$`\dfrac{\begin{array}{c} \Gamma \vdash e : C*\qquad C \text{ has } \tau\ m(\ldots) \text{ visible from } \Gamma \\ \text{arguments as in T-Call} \end{array}}{\Gamma \vdash e\mathtt{->}m(e_1, \ldots, e_k) : \tau}\;\textsf{(T-MethodArrow)}`
 
-$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow \mathsf{lval}\,\ell, \sigma_0 \text{ for } e.m \text{, or } \rho, \sigma \vdash e \Rightarrow r_0, \sigma_0 \text{ and } \mathrm{rd}(\sigma_0, r_0) = \mathsf{loc}\,\ell \text{ for } e\mathtt{->}m \\ \sigma_0(\ell) = \mathsf{obj}\,T\,[\ldots] \qquad S \text{ the static class of } e \\ m \mapsto \tau\ m(\ldots)\{c\} \text{ nearest } S \text{, or nearest } T \text{ when virtual} \\ \rho, \sigma_0 \vdash \mathrm{member}\ \ell\ (e_1, \ldots, e_k) \Rightarrow r, \sigma' \end{array}}{\rho, \sigma \vdash e.m(e_1, \ldots, e_k) \Rightarrow r, \sigma'}\;\textsf{(MethodCall)}`
+$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow \mathsf{lval}\,\ell, \sigma_0 \text{ for } e.m \text{, or } \rho, \sigma \vdash e \Rightarrow r_0, \sigma_0 \text{ and } \mathrm{rd}(\sigma_0, r_0) = \mathsf{loc}\,\ell \text{ for } e\mathtt{->}m \\ \sigma_0(\ell) = \mathsf{obj}\,T\,[\ldots] \qquad S \text{ the static type of } e \\ m \mapsto \tau\ m(\ldots)\{c\} \text{ nearest } S \text{, or nearest } T \text{ when virtual} \\ \rho, \sigma_0 \vdash \mathrm{member}\ \ell\ (e_1, \ldots, e_k) \Rightarrow r, \sigma' \end{array}}{\rho, \sigma \vdash e.m(e_1, \ldots, e_k) \Rightarrow r, \sigma'}\;\textsf{(MethodCall)}`
 :::
 
 # Inheritance
@@ -109,7 +109,7 @@ $$`\dfrac{D \text{ derives from } B}{\mathsf{Compat}(D*, B*)}\;\textsf{(Subsumpt
 :::definition "cls_dispatch" (parent := "encapsulation") (lean := "CoreCpp.Eval.resolve, CoreCpp.Program.findMethod, CoreCpp.Typing.cls, CoreCpp.Semantics.ClassOk, CoreCpp.Program.resolve, CoreCpp.Method.virtual") (uses := "cls_decl, cls_subsumption, dom_classes")
 A method is virtual when it is declared `virtual` or marked `override`, `Method.virtual`. An override is virtual without the word `virtual`, as in C++ (N4659 §13.3 paragraph 2). A third class of a chain may therefore override it again, and a call through a pointer to the middle class dispatches.
 
-The class tag $`T` of the receiver chooses a virtual method, the nearest declaration in the chain of $`T`, so a call through a base pointer reaches the override of the derived class. The static class $`S` chooses a non virtual method.
+The dynamic type $`T` of the receiver chooses a virtual method, the nearest declaration in the chain of $`T`, so a call through a base pointer reaches the override of the derived class. The static type $`S` chooses a non virtual method.
 
 A derived class redefines only a method that is virtual in the base, and marks it `override`. So the method reached from $`S` and the one reached from $`T` coincide for every non virtual method.
 
@@ -117,7 +117,7 @@ Redefining a non virtual method, marking `override` without a virtual method in 
 :::
 
 :::theorem "cls_dispatch_agree" (parent := "encapsulation") (uses := "cls_dispatch, cls_method")
-For every well typed program, the method a call resolves to by the static class of the receiver and the method it resolves to by the class tag coincide whenever the method is not virtual.
+For every well typed program, the method a call resolves to by the static type of the receiver and the method it resolves to by the dynamic type coincide whenever the method is not virtual.
 
 The nearest declaration of a non virtual $`m` from $`S` is also the nearest from $`T`, because no class between $`T` and $`S` redeclares $`m` with its signature. The property follows from the rule T-Class by inspection, and there is no Lean proof.
 :::
@@ -125,7 +125,7 @@ The nearest declaration of a non virtual $`m` from $`S` is also the nearest from
 :::definition "cls_delete" (parent := "encapsulation") (lean := "CoreCpp.Typing.cmd, CoreCpp.Eval.cmd, CoreCpp.Program.hasVirtualDtor, CoreCpp.Semantics.Check, CoreCpp.Semantics.Exec, CoreCpp.Semantics.Dtors") (uses := "cls_member, cls_dispatch, judg_ty_cmd, judg_ev_cmd, dom_store, dom_error")
 The command `delete e` applies to a pointer to a class or to an object type of the library, whose rule `DeleteLib` in {bpref "std_uses"}[] frees what the module owns and then the location of the instance.
 
-On an object it runs the destructors of the chain from the tag up to the root, each with `this` bound to the object, and removes the record and the field locations from $`\sigma`.
+On an object it runs the destructors of the chain from the dynamic type up to the root, each with `this` bound to the object, and removes the record and the field locations from $`\sigma`.
 
 A second `delete` and any later access through the pointer have no derivation. So does a `delete` through a pointer to a base without a virtual destructor in its chain. The evaluator gives `error` in the three cases, which C++17 leaves undefined (N4659 §8.3.5 paragraphs 2 and 3, §6.7 paragraph 4). The command `delete nullptr` runs no destructor, as in C++ (N4659 §8.3.5 paragraph 6).
 
@@ -133,15 +133,15 @@ $$`\dfrac{\Gamma \vdash e : C*}{\Gamma \vdash \mathtt{delete}\ e \dashv \Gamma}\
 
 $$`\dfrac{\Gamma \vdash e : L\langle\bar{\tau}\rangle* \qquad L\langle\bar{\tau}\rangle \text{ an object type} \qquad \Gamma \vdash_L \mathtt{delete}\ \mathsf{ok}}{\Gamma \vdash \mathtt{delete}\ e \dashv \Gamma}\;\textsf{(T-DeleteLib)}`
 
-$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{loc}\,\ell\qquad \sigma_0(\ell) = \mathsf{obj}\,T\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n] \\ S \text{ the static class of } e\qquad S = T \text{ or the chain of } S \text{ has a virtual destructor} \\ \text{the destructors of the chain of } T \text{ run from } T \text{ up, giving } \sigma_1 \end{array}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_1 \setminus \{\ell, \ell_1, \ldots, \ell_n\}}\;\textsf{(Delete)}`
+$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{loc}\,\ell\qquad \sigma_0(\ell) = \mathsf{obj}\,T\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n] \\ S \text{ the static type of } e\qquad S = T \text{ or the chain of } S \text{ has a virtual destructor} \\ \text{the destructors of the chain of } T \text{ run from } T \text{ up, giving } \sigma_1 \end{array}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_1 \setminus \{\ell, \ell_1, \ldots, \ell_n\}}\;\textsf{(Delete)}`
 
 $$`\dfrac{\rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{null}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_0}\;\textsf{(DeleteNull)}`
 :::
 
-# Static classes and namespaces
+# Static types and namespaces
 
 :::definition "cls_annotate" (parent := "encapsulation") (lean := "CoreCpp.Typing.annotate, CoreCpp.Typing.staticClass, CoreCpp.Typing.annExpr, CoreCpp.Typing.annCmd, CoreCpp.Typing.annCmds, CoreCpp.prepare, CoreCpp.Rejection, CoreCpp.runWith") (uses := "cls_method, cls_delete, judg_ty_expr")
-Neither $`\rho` nor $`\sigma` carries types, and the rules MethodCall and Delete need the static class of the receiver.
+Neither $`\rho` nor $`\sigma` carries types, and the rules MethodCall and Delete need the static type of the receiver.
 
 After a program is checked, `annotate` walks it with the typing context. It writes into every method call and every `delete` the class the receiver has in $`\Gamma`. It also rewrites an unqualified `m(args)` inside a member body into `this->m(args)`.
 
@@ -192,7 +192,7 @@ $$`\dfrac{\begin{array}{c} f_1 \ldots f_n \text{ the fields of the chain of } C\
 
 $$`\dfrac{\begin{array}{c} \text{for each } i \text{ left to right, } \sigma'_0 = \sigma \\ p_i = \tau_i \colon \ \rho, \sigma'_{i-1} \vdash e_i \Rightarrow r_i, \sigma_i \quad \mathrm{rd}(\sigma_i, r_i) = v_i \quad (\ell_i, \sigma'_i) = \mathrm{alloc}(\sigma_i, v_i) \\ p_i = \tau_i\& \colon \ \rho, \sigma'_{i-1} \vdash e_i \Rightarrow \mathsf{lval}\,\ell_i, \sigma'_i \\ \rho_m = [\mathtt{this} \mapsto \ell, x_1 \mapsto \ell_1, \ldots, x_k \mapsto \ell_k]\qquad \rho_m, \sigma'_k \vdash c \Rightarrow \kappa, \rho', \sigma'' \qquad \mathsf{Returns}(\sigma'', \kappa, \tau, r) \end{array}}{\rho, \sigma \vdash \mathrm{member}\ \ell\ (e_1, \ldots, e_k) \Rightarrow r, \sigma'' \setminus (\{\ell_i \mid p_i \text{ by value}\} \cup \mathrm{fresh}(\rho_m, \rho'))}\;\textsf{(Member)}`
 
-$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow \mathsf{lval}\,\ell, \sigma_0 \text{ for } e.m \text{, or } \rho, \sigma \vdash e \Rightarrow r_0, \sigma_0 \text{ and } \mathrm{rd}(\sigma_0, r_0) = \mathsf{loc}\,\ell \text{ for } e\mathtt{->}m \\ \sigma_0(\ell) = \mathsf{obj}\,T\,[\ldots] \qquad S \text{ the static class of } e \\ m \mapsto \tau\ m(\ldots)\{c\} \text{ nearest } S \text{, or nearest } T \text{ when virtual} \\ \rho, \sigma_0 \vdash \mathrm{member}\ \ell\ (e_1, \ldots, e_k) \Rightarrow r, \sigma' \end{array}}{\rho, \sigma \vdash e.m(e_1, \ldots, e_k) \Rightarrow r, \sigma'}\;\textsf{(MethodCall)}`
+$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow \mathsf{lval}\,\ell, \sigma_0 \text{ for } e.m \text{, or } \rho, \sigma \vdash e \Rightarrow r_0, \sigma_0 \text{ and } \mathrm{rd}(\sigma_0, r_0) = \mathsf{loc}\,\ell \text{ for } e\mathtt{->}m \\ \sigma_0(\ell) = \mathsf{obj}\,T\,[\ldots] \qquad S \text{ the static type of } e \\ m \mapsto \tau\ m(\ldots)\{c\} \text{ nearest } S \text{, or nearest } T \text{ when virtual} \\ \rho, \sigma_0 \vdash \mathrm{member}\ \ell\ (e_1, \ldots, e_k) \Rightarrow r, \sigma' \end{array}}{\rho, \sigma \vdash e.m(e_1, \ldots, e_k) \Rightarrow r, \sigma'}\;\textsf{(MethodCall)}`
 
 *Inheritance*
 
@@ -204,6 +204,6 @@ $$`\dfrac{\Gamma \vdash e : L\langle\bar{\tau}\rangle* \qquad L\langle\bar{\tau}
 
  
 
-$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{loc}\,\ell\qquad \sigma_0(\ell) = \mathsf{obj}\,T\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n] \\ S \text{ the static class of } e\qquad S = T \text{ or the chain of } S \text{ has a virtual destructor} \\ \text{the destructors of the chain of } T \text{ run from } T \text{ up, giving } \sigma_1 \end{array}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_1 \setminus \{\ell, \ell_1, \ldots, \ell_n\}}\;\textsf{(Delete)}`
+$$`\dfrac{\begin{array}{c} \rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{loc}\,\ell\qquad \sigma_0(\ell) = \mathsf{obj}\,T\,[f_1 \mapsto \ell_1, \ldots, f_n \mapsto \ell_n] \\ S \text{ the static type of } e\qquad S = T \text{ or the chain of } S \text{ has a virtual destructor} \\ \text{the destructors of the chain of } T \text{ run from } T \text{ up, giving } \sigma_1 \end{array}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_1 \setminus \{\ell, \ell_1, \ldots, \ell_n\}}\;\textsf{(Delete)}`
 
 $$`\dfrac{\rho, \sigma \vdash e \Rightarrow r, \sigma_0 \qquad \mathrm{rd}(\sigma_0, r) = \mathsf{null}}{\rho, \sigma \vdash \mathtt{delete}\ e \Rightarrow \mathsf{normal}, \rho, \sigma_0}\;\textsf{(DeleteNull)}`

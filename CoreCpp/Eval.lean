@@ -22,7 +22,7 @@ propagates it to the result of the program. The evaluation order is left to
 right where C++17 leaves it unspecified, and the C++17 order where it is fixed, right
 operand before left in assignment and function before arguments in a call. The
 store enters expressions because a call inside an expression may change it.
-Objects live in the store as records of locations with a class tag, pointers
+Objects live in the store as records of locations with a dynamic type, pointers
 are locations, and an lvalue yields the location of a variable, a field or a
 vector element. A context that needs a value reads it, `rd`, the
 lvalue-to-rvalue conversion. A
@@ -36,10 +36,10 @@ declares, `CoreCpp.Std`, recorded in the trace under the rule of the module. An 
 a class with a constructor is created by `new C(args)`, which allocates the
 fields of the whole chain of classes and runs the constructors from the root
 base down, `this` is an alias binding to the location of the receiver inside a
-member body, a method call runs the method of the static class of the
-receiver, or of the class tag when the method is virtual, and `delete` runs
-the destructors from the tag up and removes the locations of the object from
-the store. The static classes come from `Typing.annotate`, applied by
+member body, a method call runs the method of the static type of the
+receiver, or of the dynamic type when the method is virtual, and `delete` runs
+the destructors from the dynamic type up and removes the locations of the object from
+the store. The static types come from `Typing.annotate`, applied by
 `prepare` before the evaluation starts.
 
 The evaluator runs in the monad `M`, which carries the derivation trace. When
@@ -437,7 +437,7 @@ def expr (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (e : Expr) : M (Res 
       return (.lval l, σ₃)
     /-  C ∈ dom p    fields(C) = [τ₁ f₁, …, τₙ fₙ]                the chain of C, the root base first
         (ℓᵢ, σᵢ) = alloc σᵢ₋₁ (default τᵢ),  σ₀ = σ            one location per field, with its default value
-        (ℓ, σ') = alloc σₙ (obj C [f₁ ↦ ℓ₁, …, fₙ ↦ ℓₙ])       the record, tagged with the class
+        (ℓ, σ') = alloc σₙ (obj C [f₁ ↦ ℓ₁, …, fₙ ↦ ℓₙ])       the record, of dynamic type C
         ρ, σ' ⊢ ctors(ℓ, C, e₁ … eₖ) ⇒ σ''                      the constructors of the chain from the root base
                                                                down, each with this ↦ ℓ, the one of C with the
                                                                arguments as in Call, the others with none
@@ -460,7 +460,7 @@ def expr (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (e : Expr) : M (Res 
           σ := σ'
       return (.val (.loc l), σ)
     /-  ρ, σ ⊢ e ⇒ lval ℓ, σ₀ for e.m, or ρ, σ ⊢ e ⇒ r, σ₀ with rd(σ₀, r) = loc ℓ for e->m
-        σ₀(ℓ) = obj T […]    S = the static class of e, from the type checker
+        σ₀(ℓ) = obj T […]    S = the static type of e, from the type checker
         m ↦ τ m(p₁ x₁, …, pₖ xₖ) { c } the method m nearest in the chain of S, or of T when that method is virtual
         arguments as in Call, this ↦ ℓ as an alias binding
         [this ↦ ℓ, x₁ ↦ ℓ₁, …, xₖ ↦ ℓₖ], σ'ₖ ⊢ c ⇒ ret r, ρ', σ''
@@ -470,10 +470,10 @@ def expr (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (e : Expr) : M (Res 
         The result r' is val (rd(σ'', r)) for a method declared τ, read before
         the locals leave σ, and r itself, a location, for a method declared τ&.
 
-        Dispatch. A virtual method is chosen by the class tag T of the object,
+        Dispatch. A virtual method is chosen by the dynamic type T of the object,
         the one nearest T in the chain, so a call through a base pointer reaches
         the override of the derived class. A non virtual method is chosen by
-        the static class S, and since Core C++ lets a derived class redefine a
+        the static type S, and since Core C++ lets a derived class redefine a
         method only when the base declares it virtual, the two choices agree.
         With normal in place of ret r the result is void if τ = void and error
         (missing return) otherwise.                                                  -/
@@ -641,7 +641,7 @@ def expr (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (e : Expr) : M (Res 
       return (.val (.closure ps r b cap), σ)
 
   /-- The method m of class s with the signature the type checker chose, the
-  nearest in the chain of s, dispatched by the tag t when that method is
+  nearest in the chain of s, dispatched by the dynamic type t when that method is
   virtual. The signature picks one member of an overload set, and without it,
   in an unannotated program, the first of the name serves. -/
 def resolve (fuel : Nat) (fs : FunEnv) (s t m : String) (sig : Option (List Ty)) : M (Method × String) :=
@@ -669,8 +669,8 @@ def callMethod (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (recv : Expr) 
   | fuel + 1 => do
     let (r₀, σ₀) ← expr fuel fs ρ σ recv
     let l ← if arrow then do pointee (← rd σ₀ r₀) else lvalOf r₀
-    let .obj tag _ ← readLoc σ₀ l | throw (.typeError s!"{recv} does not denote an object")
-    let (md, k) ← resolve fuel fs (static.getD tag) tag m sig
+    let .obj dynType _ ← readLoc σ₀ l | throw (.typeError s!"{recv} does not denote an object")
+    let (md, k) ← resolve fuel fs (static.getD dynType) dynType m sig
     let (r, σ') ← runMember fuel fs ρ σ₀ l md.params md.body es md.ret md.retRef s!"{k}::{m}"
     return (md, r, σ')
 
@@ -904,7 +904,7 @@ def cmd (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (c : Cmd) : M (Ctrl �
       let (_, σ') ← expr fuel fs ρ σ e
       return (.normal, ρ, σ')
     /-  ρ, σ ⊢ e ⇒ r, σ₀    rd(σ₀, r) = loc ℓ    σ₀(ℓ) = obj T [f₁ ↦ ℓ₁, …, fₙ ↦ ℓₙ]
-        S = the static class of e    S = T or the chain of S has a virtual destructor
+        S = the static type of e    S = T or the chain of S has a virtual destructor
         the destructors of the chain of T run from T up to the root, each with this ↦ ℓ, giving σ₁
         ───────────────────────────────────────────────────────────────────────────── (Delete)
         ρ, σ ⊢ delete e ⇒ normal, ρ, σ₁ ∖ {ℓ, ℓ₁, …, ℓₙ}
@@ -931,11 +931,11 @@ def cmd (fuel : Nat) (fs : FunEnv) (ρ : Env) (σ : Store) (c : Cmd) : M (Ctrl �
           let F ← fnsOf n
           let σ₁ ← libStep ρ σ₀ s!"{n}.delete({w})" (fun σ' => { head := "", store? := some σ'.toString }) (F.delete w σ₀)
           return (.normal, ρ, σ₁.free [l])
-        | some (.obj tag flds) =>
-          let s := static.getD tag
-          if s != tag && !fs.hasVirtualDtor s then throw (.deleteWithoutVirtualDtor s tag)
+        | some (.obj dynType flds) =>
+          let s := static.getD dynType
+          if s != dynType && !fs.hasVirtualDtor s then throw (.deleteWithoutVirtualDtor s dynType)
           let mut σ := σ₀
-          for cd in fs.chain tag do
+          for cd in fs.chain dynType do
             if let some d := cd.dtor then
               let (_, σ') ← runMember fuel fs ρ σ l [] d.body [] .void false s!"destructor of {cd.name}"
               σ := σ'

@@ -362,7 +362,7 @@ class B : public A { public: int f() override { return 2; } };
 class C : public B { public: int f() override { return 3; } };
 int main() { A* a = new C(); B* b = new C(); B* d = new B(); return a->f() * 100 + b->f() * 10 + d->f(); }"
 
--- destructors run from the tag up to the root
+-- destructors run from the dynamic type up to the root
 #eval prog "class Log { public: int n; };
 class B { public: Log* log; virtual ~B() { log->n = log->n + 1; } };
 class D : public B { public: ~D() { log->n = log->n + 10; } };

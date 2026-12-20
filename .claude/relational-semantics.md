@@ -306,7 +306,7 @@ location of an lvalue operand, and the call keeps it for a member declared
 
 Radix, in `leodemoura/RadixExperiment`, has no such annotations. Its
 evaluation never needs a static fact. A call finds its function by name, an
-operator acts on the tags of its values, and `Expr.typeOf` serves only the
+operator acts on the constructors of its values, and `Expr.typeOf` serves only the
 preservation theorem. Its one internal form is `scope params args body`,
 introduced by the inlining pass `Opt/Inline.lean`, with its own `BigStep`
 rule, and `Stmt.inline_correct` states that the pass keeps the derivations.
@@ -317,7 +317,7 @@ theorem about `BigStep` alone.
 `sig` and `static` meet none. They are optional fields of existing
 constructors. Left empty, they give a wrong derivation rather than none.
 `lookupSig` with `none` takes the first function of the name, and
-`static.getD tag` resolves a non virtual method from the dynamic class and
+`static.getD dynType` resolves a non virtual method from the dynamic type and
 makes the virtual destructor premise vacuous. Filling them needs types, and
 the source program has no correct dynamic semantics for a theorem to
 preserve.
@@ -327,7 +327,7 @@ The proposal that follows. Turn `sig` and `static` into constructors, as
 resolved forms are new, for instance `callR f τ̄ ē`, `methodCallR e S τ̄ ē`
 and `deleteR e S`. The dynamic relations have rules only for the resolved
 forms, so an unresolved call has no derivation, and the fallback of
-`lookupSig` and the uses of `getD tag` go. The resolved forms come from an
+`lookupSig` and the uses of `getD dynType` go. The resolved forms come from an
 elaboration judgement Γ ⊢ e : τ ⇝ e′ and Γ ⊢ c ⊣ Γ′ ⇝ c′, the static
 relations with the resolved term as output, each rule filling the field from
 a premise it already has. `annotate` becomes its interpreter, and the

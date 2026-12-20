@@ -309,7 +309,7 @@ structure Field where
   deriving Repr, BEq, Inhabited
 
 /-- A method, defined inside the class. `isVirtual` marks `virtual`, which
-makes the call dispatch by the class tag of the receiver, and `isOverride`
+makes the call dispatch by the dynamic type of the receiver, and `isOverride`
 marks `override`, required on a method that redefines a `virtual` one. An
 operator member is a method whose name is `operator` followed by the
 operator, `operator+` or `operator[]`, which the type checker reaches by
@@ -475,7 +475,7 @@ def Program.subclass (p : Program) (d c : String) : Bool :=
   (p.chain d).any (·.name == c)
 
 /-- Some class in the chain of c declares a virtual destructor, so `delete`
-through a pointer to c reaches the destructor of the tag. -/
+through a pointer to c reaches the destructor of the dynamic type. -/
 def Program.hasVirtualDtor (p : Program) (c : String) : Bool :=
   (p.chain c).any fun cd => cd.dtor.any (·.isVirtual)
 

@@ -124,8 +124,8 @@ def captures? (ρ : Env) (σ : Store) (ps : List Param) (b : List Cmd) : Option 
     | none => some cap
     | some l => (σ.read l).map fun v => cap ++ [(x, v)]
 
-/-- The method m of the static class s with the signature the type checker
-chose, the nearest in the chain of s, dispatched by the tag t of the object
+/-- The method m of the static type s with the signature the type checker
+chose, the nearest in the chain of s, dispatched by the dynamic type t of the object
 when that method is virtual. -/
 def Program.resolve (p : Program) (s t m : String) (sig : Option (List Ty)) : Option (Method × String) :=
   let pick (c : String) : Option (Method × String) :=
@@ -517,9 +517,9 @@ inductive Exec (p : Program) : Env → Store → Cmd → Ctrl → Env → Store 
   | delete
       (h : ⟨ρ, σ⟩ ⊢ e ⇒ r, σ₀)
       (hv : r.rd σ₀ = some (.loc ℓ))
-      (ho : σ₀.read ℓ = some (.obj tag flds))
-      (hvd : static.getD tag = tag ∨ p.hasVirtualDtor (static.getD tag) = true)
-      (hd : Dtors p ρ σ₀ ℓ (p.chain tag) σ₁) :
+      (ho : σ₀.read ℓ = some (.obj dynType flds))
+      (hvd : static.getD dynType = dynType ∨ p.hasVirtualDtor (static.getD dynType) = true)
+      (hd : Dtors p ρ σ₀ ℓ (p.chain dynType) σ₁) :
     -- ────────────────────────────────────────────────────────────────────── (Delete)
       ⟨ρ, σ⟩ ⊢ .delete e static ⇒ .normal, ρ, σ₁.free (ℓ :: flds.map (·.2))
 
@@ -594,15 +594,15 @@ inductive Member (p : Program) : Env → Store → Loc → List Param → List C
 
 /-- The receiver, the dispatch and the call of a method m. The receiver of
 `e.m(ē)` is the location e denotes and the receiver of `e->m(ē)` the location
-e points to. The method is the one nearest the static class S in the chain, or
-nearest the tag T of the object when that method is virtual, so a call through
+e points to. The method is the one nearest the static type S in the chain, or
+nearest the dynamic type T of the object when that method is virtual, so a call through
 a base pointer reaches the override. -/
 inductive CallMethod (p : Program) :
     Env → Store → Expr → Bool → String → List Expr → Option String → Option (List Ty) → Method → Res → Store → Prop where
   | dot
       (hl : ⟨ρ, σ⟩ ⊢ recv ⇒ .lval ℓ, σ₀)
-      (ho : σ₀.read ℓ = some (.obj tag flds))
-      (hm : p.resolve (static.getD tag) tag m sig = some (md, k))
+      (ho : σ₀.read ℓ = some (.obj dynType flds))
+      (hm : p.resolve (static.getD dynType) dynType m sig = some (md, k))
       (hc : Member p ρ σ₀ ℓ md.params md.body es md.ret md.retRef r σ') :
     -- ───────────────────────────────────────────────────────────
       CallMethod p ρ σ recv false m es static sig md r σ'
@@ -610,8 +610,8 @@ inductive CallMethod (p : Program) :
   | arrow
       (hv : ⟨ρ, σ⟩ ⊢ recv ⇒ r₀, σ₀)
       (hp : r₀.rd σ₀ = some (.loc ℓ))
-      (ho : σ₀.read ℓ = some (.obj tag flds))
-      (hm : p.resolve (static.getD tag) tag m sig = some (md, k))
+      (ho : σ₀.read ℓ = some (.obj dynType flds))
+      (hm : p.resolve (static.getD dynType) dynType m sig = some (md, k))
       (hc : Member p ρ σ₀ ℓ md.params md.body es md.ret md.retRef r σ') :
     -- ───────────────────────────────────────────────────────────
       CallMethod p ρ σ recv true m es static sig md r σ'

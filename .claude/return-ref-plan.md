@@ -59,7 +59,7 @@ r ::= val v      a prvalue, the value v
     | lval ℓ     a glvalue, the object at ℓ
 ```
 
-The relation `LEval` and the judgment ⇒ₗ disappear. The tag keeps the
+The relation `LEval` and the judgment ⇒ₗ disappear. The constructor of the result keeps the
 location of an object apart from a pointer value. `p` yields `lval ℓ_p`,
 while `new Box()` yields `val (loc ℓ₁)`.
 

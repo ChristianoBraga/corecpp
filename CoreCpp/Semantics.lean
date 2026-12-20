@@ -10,7 +10,7 @@ Locations ℓ, values v, environment ρ, store σ, control results r and the
 * σ : ℓ → v, the store, maps locations to values. The domain of σ is the set of
   live locations. A counter gives fresh locations, and removing a location
   never decreases it, so locations are never reused.
-* An object is a record of locations with a class tag, stored at its own
+* An object is a record of locations with a dynamic type, stored at its own
   location. A pointer value is the location of an object. A value of the
   library, such as a vector, carries the name of its template and a list of
   locations, whose meaning its module of `CoreCpp.Std` gives. A
@@ -33,7 +33,7 @@ abbrev Loc := Nat
 invariant checked at every operation. `loc` is a pointer to the object stored
 at ℓ, and `null` is the value of `nullptr`.
 
-`obj` is an object with its class tag and one location per field, and
+`obj` is an object with its dynamic type and one location per field, and
 `lib L ℓ̄` a value of the library entity `L` with its locations.
 
 `closure ps τ c cap` is the value of `[=](ps) -> τ { c }`, carrying the values
@@ -49,10 +49,10 @@ inductive Val where
   | loc  (l : Loc)
   /-- The value of `nullptr`. -/
   | null
-  /-- An object of class `tag`, one location per field of its chain. -/
-  | obj  (tag : String) (fields : List (String × Loc))
-  /-- An instance of the library entity `tag`, with its locations. -/
-  | lib  (tag : String) (locs : List Loc)
+  /-- An object of dynamic type `dynType`, one location per field of its chain. -/
+  | obj  (dynType : String) (fields : List (String × Loc))
+  /-- An instance of the library entity `name`, with its locations. -/
+  | lib  (name : String) (locs : List Loc)
   /-- The value of a lambda, its parameters, result type, body and copies. -/
   | closure (params : List Param) (ret : Ty) (body : List Cmd) (captured : List (String × Val))
   deriving Repr, BEq, Inhabited
@@ -111,9 +111,9 @@ inductive Error where
   | noTarget
   /-- A derivation deeper than the fuel. -/
   | outOfFuel
-  /-- A `delete` through a pointer to the base `static` of an object of class
-  `tag`, with no virtual destructor in the chain of `static`. -/
-  | deleteWithoutVirtualDtor (static tag : String)
+  /-- A `delete` through a pointer to the base `staticType` of an object of dynamic
+  type `dynType`, with no virtual destructor in the chain of `staticType`. -/
+  | deleteWithoutVirtualDtor (staticType dynType : String)
   /-- A second `delete` of the object at ℓ. -/
   | doubleDelete (l : Loc)
   /-- An error that a rule of `CoreCpp.Std` gives, a failed `assert`. -/
@@ -185,9 +185,9 @@ end Store
 /-- The result r of an expression, after the value categories of C++17. A
 glvalue determines the identity of an object and a prvalue computes a value
 (N4659 [basic.lval], §6.10 paragraph 1). An lvalue yields the location of the
-object it designates, and every other expression yields its value. The tag
-keeps the location of an object apart from a pointer value, so the variable p
-yields `lval ρ(p)` while `new C()` yields `val (loc ℓ)`. -/
+object it designates, and every other expression yields its value. The
+constructor of the result keeps the location of an object apart from a pointer
+value, so the variable p yields `lval ρ(p)` while `new C()` yields `val (loc ℓ)`. -/
 inductive Res where
   /-- A prvalue, the value v. -/
   | val (v : Val)
