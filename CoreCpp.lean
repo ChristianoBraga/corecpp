@@ -5,16 +5,3 @@ import CoreCpp.Parser
 import CoreCpp.GrammarTerm
 import CoreCpp.GrammarRules
 import CoreCpp.Grammar
-import CoreCpp.Semantics
-import CoreCpp.Pretty
-import CoreCpp.Templates
-import CoreCpp.Typing
-import CoreCpp.Eval
-import CoreCpp.Semantics.Library
-import CoreCpp.Semantics.Dynamic
-import CoreCpp.Semantics.Static
-import CoreCpp.Semantics.Determinism
-import CoreCpp.Semantics.Progress
-import CoreCpp.Semantics.FuelMono
-import CoreCpp.Semantics.InterpSound
-import CoreCpp.Semantics.InterpComplete

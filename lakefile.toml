@@ -1,5 +1,5 @@
 name = "corecpp"
-defaultTargets = ["CoreCpp", "corecpp", "Preproc", "ccpp-pre"]
+defaultTargets = ["CoreCpp"]
 
 [[require]]
 name = "ll1"
@@ -10,24 +10,6 @@ rev = "main"
 name = "CoreCpp"
 
 [[lean_exe]]
-name = "corecpp"
-root = "Main"
-
-[[lean_exe]]
 name = "ebnf2lean"
 srcDir = "tools"
 root = "Ebnf2Lean"
-
-[[lean_lib]]
-name = "Preproc"
-srcDir = "preproc"
-
-[[lean_exe]]
-name = "ccpp-pre"
-srcDir = "preproc"
-root = "PreprocMain"
-
-[[lean_exe]]
-name = "benchfuel"
-srcDir = "benchmark"
-root = "Fuel"
