@@ -5,3 +5,9 @@ import CoreCpp.Parser
 import CoreCpp.GrammarTerm
 import CoreCpp.GrammarRules
 import CoreCpp.Grammar
+import CoreCpp.Bare.GrammarTerm
+import CoreCpp.Bare.GrammarRules
+import CoreCpp.Bare.Grammar
+import CoreCpp.Bare.Syntax
+import CoreCpp.Bare.Program
+import CoreCpp.Bare.Static

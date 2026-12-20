@@ -1,0 +1,101 @@
+(* The grammar of Bare Core C++ (B), from .claude/bare-core-cpp.md. *)
+(* TypeId, VarId, NsId and IntLit are token classes. NsId is an identifier of *)
+(* either case whose next token is ::. A quoted literal with a letter is a *)
+(* reserved word and any other quoted literal is a symbol. The start symbol is Program. *)
+(* CoreCpp/Bare/GrammarRules.lean is generated from this file by lake exe ebnf2lean. *)
+Program = { Declaration } ;
+Declaration = Namespace
+            | TemplateClass
+            | Class
+            | Function
+            ;
+Namespace = "namespace" Name "{" { NsDeclaration } "}" ;
+NsDeclaration = Namespace
+              | TemplateClass
+              | Class
+              ;
+TemplateClass = "template" "<" "typename" TypeId { "," "typename" TypeId } ">" "class" TypeId ClassBody ;
+Name = TypeId
+     | VarId
+     ;
+Class = "class" TypeId ( ";" | ClassBody ) ;
+ClassBody = [ ":" "public" QualClass ] "{" { Member } { Section } "}" ";" ;
+Section = ( "public" | "private" ) ":" { Member } ;
+Member = "virtual" ( Type [ "&" ] VarId Params [ "override" ] Block | "~" TypeId "(" ")" Block )
+       | "~" TypeId "(" ")" Block
+       | ( BasicType | QualClass ) { "*" } [ "&" ] MemberRest
+       | TypeId ( Params Block | { "*" } [ "&" ] MemberRest )
+       ;
+MemberRest = VarId ( ";" | Params [ "override" ] Block )
+           | "operator" Op Params Block
+           ;
+Op = "+"
+   | "-"
+   | "*"
+   | "/"
+   | "%"
+   | "=="
+   | "!="
+   | "<"
+   | "<="
+   | ">"
+   | ">="
+   | "[" "]"
+   ;
+Function = Type VarId Params ( Block | ";" ) ;
+Params = "(" [ Param { "," Param } ] ")" ;
+Param = Type [ "&" ] VarId ;
+Type = BasicType { "*" }
+     | QualClass { "*" }
+     | TypeId { "*" }
+     ;
+BasicType = "int"
+          | "bool"
+          | "void"
+          ;
+QualClass = "::" QualTail ;
+QualTail = NsId "::" QualTail
+         | TypeId [ TemplateArgs ]
+         ;
+TemplateArgs = "<" Type { "," Type } ">" ;
+Block = "{" { Statement } "}" ;
+Statement = Block
+          | "if" "(" Expr ")" Block "else" Block
+          | "while" "(" Expr ")" Block
+          | "return" [ Expr ] ";"
+          | "delete" [ "[" "]" ] Expr ";"
+          | LocalDecl ";"
+          | ExprStatement ";"
+          ;
+LocalDecl = "auto" VarId "=" Expr
+          | Type [ "&" ] VarId "=" Expr
+          ;
+ExprStatement = Expr [ "=" Expr ] ;
+Expr = OrExpr [ "?" Expr ":" Expr ] ;
+OrExpr = AndExpr { "||" AndExpr } ;
+AndExpr = EqExpr { "&&" EqExpr } ;
+EqExpr = RelExpr { ( "==" | "!=" ) RelExpr } ;
+RelExpr = AddExpr { ( "<" | "<=" | ">" | ">=" ) AddExpr } ;
+AddExpr = MulExpr { ( "+" | "-" ) MulExpr } ;
+MulExpr = UnaryExpr { ( "*" | "/" | "%" ) UnaryExpr } ;
+UnaryExpr = ( "!" | "-" | "*" ) UnaryExpr
+          | PostfixExpr
+          ;
+PostfixExpr = Primary Chain ;
+Primary = IntLit
+        | "true"
+        | "false"
+        | "nullptr"
+        | "this"
+        | VarId [ Args ]
+        | "(" Expr ")"
+        | "new" NewTarget
+        ;
+NewTarget = BasicType { "*" } "[" Expr "]" "(" ")"
+          | ( QualClass | TypeId ) ( Args | { "*" } "[" Expr "]" "(" ")" )
+          ;
+Chain = [ ( "[" Expr "]" Chain | "." VarId After ) ] ;
+After = Args Chain
+      | Chain
+      ;
+Args = "(" [ Expr { "," Expr } ] ")" ;
