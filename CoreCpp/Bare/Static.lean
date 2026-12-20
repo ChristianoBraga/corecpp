@@ -1047,13 +1047,13 @@ def validMethodRet (ct : ClassTable) (u : ParamTy) : Prop :=
 def validFnRet (ct : ClassTable) (τ : Ty) : Prop :=
   τ = .void ∨ isValidValueTy ct τ = true
 
-private def countCtors (ms : List Member) : Nat :=
+def countCtors (ms : List Member) : Nat :=
   ms.foldl (fun n m => match m with | .ctor .. => n + 1 | _ => n) 0
 
-private def countDtors (ms : List Member) : Nat :=
+def countDtors (ms : List Member) : Nat :=
   ms.foldl (fun n m => match m with | .dtor .. => n + 1 | _ => n) 0
 
-private def ctorDtorNamesMatch (clsName : String) (ms : List Member) : Prop :=
+def ctorDtorNamesMatch (clsName : String) (ms : List Member) : Prop :=
   ∀ m ∈ ms,
     (∀ vis n ps b, m = .ctor vis n ps b → n = clsName) ∧
     (∀ vis isV n b, m = .dtor vis isV n b → n = clsName)

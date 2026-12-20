@@ -15,7 +15,7 @@ namespace CoreCpp.Bare
 structure QualName where
   ns   : List String := []
   name : String
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def QualName.toString (q : QualName) : String :=
   let prefix_ := if q.ns.isEmpty then "" else "::".intercalate q.ns ++ "::"
@@ -135,7 +135,7 @@ abbrev Ty.isElem : Ty → Bool := Ty.isValueTy
 structure ClassKey where
   qn    : QualName
   targs : List Ty := []
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def ClassKey.toTy (c : ClassKey) : Ty := .cls c.qn c.targs
 
@@ -172,7 +172,7 @@ signatures) and for method result types. -/
 structure ParamTy where
   ty    : Ty
   byRef : Bool := false
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def ParamTy.subst (θ : List (String × Ty)) (p : ParamTy) : ParamTy :=
   ⟨p.ty.subst θ, p.byRef⟩
@@ -181,20 +181,20 @@ def ParamTy.subst (θ : List (String × Ty)) (p : ParamTy) : ParamTy :=
 inductive UnOp where
   | not
   | neg
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Binary operators `⊕ ∈ {+, -, *, /, %, ==, !=, <, <=, >, >=}`. -/
 inductive BinOp where
   | add | sub | mul | div | mod
   | eq | ne | lt | le | gt | ge
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Method names `m`: identifiers, `operator⊕`, and `operator[]`. -/
 inductive MethodName where
   | ident (name : String)
   | op (op : BinOp)
   | index
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Label `ι` identifying a node whose evaluation depends on `Δ`. -/
 abbrev Label := Nat
@@ -206,20 +206,20 @@ inductive Sig where
   | method (cls : ClassKey) (m : MethodName) (params : List ParamTy)
   | ctor (cls : ClassKey) (params : List ParamTy)
   | dtor (cls : ClassKey)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Value category `k ∈ {lv, pr}`. -/
 inductive ValCat where
   | lv
   | pr
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Zero-initialization value for array elements and implicit-ctor fields. -/
 inductive InitVal where
   | zero
   | fals
   | null
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- The initial value for a value/element type `τ`. -/
 def Ty.initVal? : Ty → Option InitVal
@@ -241,7 +241,7 @@ inductive Res where
   | newObj (cls : ClassKey)
   | newArr (init : InitVal)
   | deleteCls (cls : ClassKey)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- The static semantic object `Δ`, mapping `(F, ι)` to its resolution. -/
 abbrev Delta := Sig × Label → Option Res
@@ -250,7 +250,7 @@ abbrev Delta := Sig × Label → Option Res
 structure Param where
   pty  : ParamTy
   name : String
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def Param.subst (θ : List (String × Ty)) (p : Param) : Param :=
   ⟨p.pty.subst θ, p.name⟩
@@ -259,7 +259,7 @@ def Param.subst (θ : List (String × Ty)) (p : Param) : Param :=
 inductive Vis where
   | pub
   | priv
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 mutual
 

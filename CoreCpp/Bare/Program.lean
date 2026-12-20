@@ -63,11 +63,12 @@ structure FlatProgram where
   nextPos    : DeclPos := 0
   deriving Repr
 
-private def flattenDecl (ns : List String) (acc : FlatProgram) : Decl → FlatProgram
+mutual
+def flattenDecl (ns : List String) (acc : FlatProgram) : Decl → FlatProgram
   | .ns name ds =>
     let qn : QualName := ⟨ns, name⟩
     let acc1 := { acc with namespaces := acc.namespaces ++ [qn] }
-    ds.foldl (flattenDecl (ns ++ [name])) acc1
+    flattenDecls (ns ++ [name]) acc1 ds
   | .clsFwd name =>
     { acc with
       clsFwds := acc.clsFwds ++ [⟨⟨ns, name⟩, acc.nextPos⟩]
@@ -89,9 +90,14 @@ private def flattenDecl (ns : List String) (acc : FlatProgram) : Decl → FlatPr
       fns := acc.fns ++ [⟨ns, acc.nextPos, ret, name, params, some body⟩]
       nextPos := acc.nextPos + 1 }
 
+def flattenDecls (ns : List String) (acc : FlatProgram) : List Decl → FlatProgram
+  | [] => acc
+  | d :: ds => flattenDecls ns (flattenDecl ns acc d) ds
+end
+
 /-- Flatten all declarations of `P` in preorder, assigning declaration positions. -/
 def flattenProgram (p : Program) : FlatProgram :=
-  p.foldl (flattenDecl []) {}
+  flattenDecls [] {} p
 
 /-- All types mentioned inside a member declaration (signature and body). -/
 def Member.types : Member → List Ty
@@ -118,7 +124,7 @@ def FlatFn.types (f : FlatFn) : List Ty :=
   f.ret :: f.params.map (·.pty.ty) ++
   (match f.body with | some b => Cmd.typesList b | none => [])
 
-private def dedup [BEq α] (xs : List α) : List α :=
+def dedup [BEq α] (xs : List α) : List α :=
   xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
 
 /-- Collect all template specializations `C<τ̄>` from a list of types. -/
@@ -128,31 +134,39 @@ def specsOfTypes (ts : List Ty) : List ClassKey :=
 /-- Maximum dependency chain length for `Inst(P)` (`.claude/bare-core-cpp.md`). -/
 def maxInstDepth : Nat := 32
 
-private def findTemplate (fp : FlatProgram) (qn : QualName) : Option FlatTmplDef :=
+def findTemplate (fp : FlatProgram) (qn : QualName) : Option FlatTmplDef :=
   fp.tmplDefs.find? (·.qn == qn)
 
-private def expandOne (fp : FlatProgram) (s : ClassKey) : Option (List ClassKey) := do
-  let tmpl ← findTemplate fp s.qn
-  if s.targs.length != tmpl.tparams.length then none
-  if !s.targs.all Ty.isConcrete then none
-  let θ := tmpl.tparams.zip s.targs
-  let subTypes := tmpl.types.map (Ty.subst θ)
-  return specsOfTypes subTypes
-
-private def expandLevels (fp : FlatProgram) : Nat → List ClassKey → List ClassKey → Option (List ClassKey)
-  | _, visited, [] => some visited
-  | rem, visited, frontier => do
-    let mut nextRaw : List ClassKey := []
-    for s in frontier do
-      let deps ← expandOne fp s
-      nextRaw := nextRaw ++ deps
-    let next := dedup (nextRaw.filter fun s => !visited.contains s)
-    if next.isEmpty then
-      return visited
+def expandOne (fp : FlatProgram) (s : ClassKey) : Option (List ClassKey) :=
+  match findTemplate fp s.qn with
+  | none => none
+  | some tmpl =>
+    if s.targs.length != tmpl.tparams.length then none
+    else if !s.targs.all Ty.isConcrete then none
     else
-      match rem with
-      | 0 => none
-      | rem' + 1 => expandLevels fp rem' (visited ++ next) next
+      let θ := tmpl.tparams.zip s.targs
+      let subTypes := tmpl.types.map (Ty.subst θ)
+      some (specsOfTypes subTypes)
+
+def expandFrontier (fp : FlatProgram) : List ClassKey → Option (List ClassKey)
+  | [] => some []
+  | s :: ss =>
+    match expandOne fp s, expandFrontier fp ss with
+    | some deps, some rest => some (deps ++ rest)
+    | _, _ => none
+
+def expandLevels (fp : FlatProgram) : Nat → List ClassKey → List ClassKey → Option (List ClassKey)
+  | _, visited, [] => some visited
+  | rem, visited, frontier =>
+    match expandFrontier fp frontier with
+    | none => none
+    | some nextRaw =>
+      let next := dedup (nextRaw.filter fun s => !visited.contains s)
+      if next.isEmpty then some visited
+      else
+        match rem with
+        | 0 => none
+        | rem' + 1 => expandLevels fp rem' (visited ++ next) next
 
 /-- `Inst(P)`: the least set of class template specializations mentioned outside
 templates and closed under specialization declarations, with dependency chain
@@ -214,7 +228,7 @@ structure ClassInfo where
 /-- The class table `𝒞(P)`. -/
 abbrev ClassTable := List ClassInfo
 
-private def buildClassInfo (key : ClassKey) (pos : DeclPos)
+def buildClassInfo (key : ClassKey) (pos : DeclPos)
     (base : Option ClassKey) (θ : List (String × Ty)) (members : List Member) : ClassInfo :=
   let fields := members.filterMap fun
     | .field vis ty name => some ⟨vis, ty.subst θ, name⟩
@@ -244,7 +258,7 @@ def buildClassTable (p : Program) (insts : List ClassKey) : ClassTable :=
 def ClassTable.lookup (ct : ClassTable) (c : ClassKey) : Option ClassInfo :=
   ct.find? (·.key == c)
 
-private def chainAux (ct : ClassTable) : Nat → ClassKey → List ClassKey
+def chainAux (ct : ClassTable) : Nat → ClassKey → List ClassKey
   | 0, _ => []
   | fuel + 1, c =>
     match ct.lookup c with
