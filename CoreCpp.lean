@@ -11,7 +11,7 @@ import CoreCpp.Bare.Grammar
 import CoreCpp.Bare.Syntax
 import CoreCpp.Bare.Program
 import CoreCpp.Bare.Static
-import CoreCpp.Bare.StaticDet
+import CoreCpp.Bare.StaticDeterminism
 import CoreCpp.Bare.Check
 import CoreCpp.Bare.CheckSound
 import CoreCpp.Bare.CheckComplete

@@ -1,7 +1,7 @@
 import CoreCpp.Bare.Static
 
 /-!
-# Determinacy of Bare Core C++ static semantics
+# Determinism of Bare Core C++ static semantics
 
 Proves that the relational static semantics (`CoreCpp.Bare.Static.ProgCheck`)
 uniquely determines the static resolution map `Δ`:
@@ -12,7 +12,7 @@ theorem progCheck_det {p : Program} {Δ₁ Δ₂ : Delta} :
 ```
 -/
 
-namespace CoreCpp.Bare.StaticDet
+namespace CoreCpp.Bare.StaticDeterminism
 
 open CoreCpp.Bare
 open CoreCpp.Bare.Static
@@ -138,7 +138,7 @@ theorem chain_antisymm {ct : ClassTable}
       chainAcyclic_go_mem_suffix ct.length [] D hgoD ct.length B hBD
     exact chainAcyclic_go_not_mem fuel' seen' B hgoB ct.length D hDB (hDmem heq)
 
-/-! ## Composite pointer type determinacy -/
+/-! ## Composite pointer type determinism -/
 
 theorem compositePtr_det {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     (hacyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
@@ -283,7 +283,7 @@ private theorem uniqueViableFn_eq {fp : FlatProgram} {ct : ClassTable} {pos : De
     hfnRet d₁ hd₁ d₂ hd₂ (by rw [hname₁, hname₂]) (by rw [← hps₁, ← hps₂, hps])
   exact ⟨hps.symm, by rw [hret₁, hret₂, hret]⟩
 
-/-! ## Expression and expression-list typing determinacy -/
+/-! ## Expression and expression-list typing determinism -/
 
 mutual
 
@@ -729,7 +729,7 @@ theorem exprsType_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {�
 
 end
 
-/-! ## Command and command-list typing determinacy -/
+/-! ## Command and command-list typing determinism -/
 
 mutual
 
@@ -880,7 +880,7 @@ theorem cmdsCheck_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {�
 
 end
 
-/-! ## Program static semantics determinacy -/
+/-! ## Program static semantics determinism -/
 
 theorem progCheck_det {p : Program} {Δ₁ Δ₂ : Delta} :
     Static.ProgCheck p Δ₁ → Static.ProgCheck p Δ₂ → ∀ k, Δ₁ k = Δ₂ k := by
@@ -917,4 +917,4 @@ theorem progCheck_det {p : Program} {Δ₁ Δ₂ : Delta} :
             exact absurd ((hdom₂ F ι).mp this) hmem
         rw [hnone₁, hnone₂]
 
-end CoreCpp.Bare.StaticDet
+end CoreCpp.Bare.StaticDeterminism
