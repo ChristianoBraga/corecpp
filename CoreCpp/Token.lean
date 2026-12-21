@@ -56,10 +56,9 @@ def cppReserved : List String :=
    "and", "and_eq", "bitand", "bitor", "compl", "not", "not_eq", "or", "or_eq",
    "xor", "xor_eq"]
 
-/-- Symbols of three, two and one characters, longest first. The tokens `--`
-and `++` belong to no production. The lexer reads them so that `5--2` fails as
-it does in C++, where the longest match gives `--`. -/
-def symbols3 : List String := ["[=]"]
+/-- Symbols of two and one characters, longest first. The tokens `--` and `++`
+belong to no production. The lexer reads them so that `5--2` fails as it does
+in C++, where the longest match gives `--`. -/
 def symbols2 : List String := ["==", "!=", "<=", ">=", "&&", "||", "->", "::", "--", "++"]
 def symbols1 : List String :=
   ["+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "=", "(", ")", "{", "}",

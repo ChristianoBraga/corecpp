@@ -23,10 +23,11 @@ ClassBody = [ ":" "public" QualClass ] "{" { Member } { Section } "}" ";" ;
 Section = ( "public" | "private" ) ":" { Member } ;
 Member = "virtual" ( Type [ "&" ] VarId Params [ "override" ] Block | "~" TypeId "(" ")" Block )
        | "~" TypeId "(" ")" Block
-       | ( BasicType | QualClass ) { "*" } [ "&" ] MemberRest
-       | TypeId ( Params Block | { "*" } [ "&" ] MemberRest )
+       | ( BasicType | QualClass ) { "*" } MemberRest
+       | TypeId ( Params Block | { "*" } MemberRest )
        ;
-MemberRest = VarId ( ";" | Params [ "override" ] Block )
+MemberRest = "&" ( VarId Params [ "override" ] Block | "operator" Op Params Block )
+           | VarId ( ";" | Params [ "override" ] Block )
            | "operator" Op Params Block
            ;
 Op = "+"
@@ -70,7 +71,7 @@ Statement = Block
 LocalDecl = "auto" VarId "=" Expr
           | Type [ "&" ] VarId "=" Expr
           ;
-ExprStatement = Expr [ "=" Expr ] ;
+ExprStatement = OrExpr ( "?" Expr ":" Expr | [ "=" Expr ] ) ;
 Expr = OrExpr [ "?" Expr ":" Expr ] ;
 OrExpr = AndExpr { "||" AndExpr } ;
 AndExpr = EqExpr { "&&" EqExpr } ;
@@ -79,6 +80,7 @@ RelExpr = AddExpr { ( "<" | "<=" | ">" | ">=" ) AddExpr } ;
 AddExpr = MulExpr { ( "+" | "-" ) MulExpr } ;
 MulExpr = UnaryExpr { ( "*" | "/" | "%" ) UnaryExpr } ;
 UnaryExpr = ( "!" | "-" | "*" ) UnaryExpr
+          | "new" NewTarget
           | PostfixExpr
           ;
 PostfixExpr = Primary Chain ;
@@ -89,7 +91,6 @@ Primary = IntLit
         | "this"
         | VarId [ Args ]
         | "(" Expr ")"
-        | "new" NewTarget
         ;
 NewTarget = BasicType { "*" } "[" Expr "]" "(" ")"
           | ( QualClass | TypeId ) ( Args | { "*" } "[" Expr "]" "(" ")" )

@@ -148,34 +148,47 @@ def expandOne (fp : FlatProgram) (s : ClassKey) : Option (List ClassKey) :=
       let subTypes := tmpl.types.map (Ty.subst θ)
       some (specsOfTypes subTypes)
 
-def expandFrontier (fp : FlatProgram) : List ClassKey → Option (List ClassKey)
-  | [] => some []
-  | s :: ss =>
-    match expandOne fp s, expandFrontier fp ss with
-    | some deps, some rest => some (deps ++ rest)
-    | _, _ => none
-
-def expandLevels (fp : FlatProgram) : Nat → List ClassKey → List ClassKey → Option (List ClassKey)
-  | _, visited, [] => some visited
-  | rem, visited, frontier =>
-    match expandFrontier fp frontier with
+def foldVisit (f : List ClassKey → ClassKey → Option (List ClassKey)) :
+    List ClassKey → List ClassKey → Option (List ClassKey)
+  | visited, [] => some visited
+  | visited, s :: ss =>
+    match f visited s with
     | none => none
-    | some nextRaw =>
-      let next := dedup (nextRaw.filter fun s => !visited.contains s)
-      if next.isEmpty then some visited
-      else
-        match rem with
-        | 0 => none
-        | rem' + 1 => expandLevels fp rem' (visited ++ next) next
+    | some visited' => foldVisit f visited' ss
+
+/-- Depth-first traversal of the template dependency graph from `s`, rejecting
+any simple dependency chain of length greater than `rem` while stopping cleanly
+on cycles (`s ∈ path`). Structurally recursive on `rem` so the kernel reduces
+it. -/
+def visitSpec (fp : FlatProgram) : Nat → List ClassKey → List ClassKey → ClassKey → Option (List ClassKey)
+  | 0, path, visited, s =>
+    if path.contains s then some visited
+    else
+      match expandOne fp s with
+      | none => none
+      | some deps =>
+        let visited' := if visited.contains s then visited else visited ++ [s]
+        if deps.any (fun d => !path.contains d && d != s) then none
+        else some visited'
+  | rem + 1, path, visited, s =>
+    if path.contains s then some visited
+    else
+      match expandOne fp s with
+      | none => none
+      | some deps =>
+        let visited' := if visited.contains s then visited else visited ++ [s]
+        let nextDeps := deps.filter fun d => !path.contains d && d != s
+        foldVisit (visitSpec fp rem (s :: path)) visited' nextDeps
 
 /-- `Inst(P)`: the least set of class template specializations mentioned outside
-templates and closed under specialization declarations, with dependency chain
-length at most 32. Returns `none` if undefined. -/
+templates and closed under specialization declarations, with every dependency
+chain started by a specialization having length at most 32. Returns `none` if
+undefined. -/
 def computeInst (p : Program) : Option (List ClassKey) :=
   let fp := flattenProgram p
   let seedTypes := fp.clsDefs.flatMap FlatClsDef.types ++ fp.fns.flatMap FlatFn.types
   let seeds := specsOfTypes seedTypes
-  expandLevels fp maxInstDepth seeds seeds
+  foldVisit (visitSpec fp maxInstDepth []) [] seeds
 
 /-! ## Class table `𝒞(P)` -/
 
@@ -380,13 +393,13 @@ def ClassTable.opLookup (ct : ClassTable) (c : ClassKey) (m : MethodName) :
       if ms.isEmpty then none else some (k, ms)
 
 /-- `complete(κ, pos, C?)`: holds when the definition of `κ` (or of its
-template) precedes `pos` in `P`, or when `C? = some κ` (`pos` lies inside a
-member body of `κ`). -/
+template) precedes `pos` in `P`, or when `C?` is a specialization of the same
+class or template (`curCls.map (·.qn) == some c.qn`). -/
 def ClassTable.complete (ct : ClassTable) (c : ClassKey) (pos : DeclPos)
     (curCls : Option ClassKey) : Bool :=
   match ct.lookup c with
   | none => false
-  | some ci => ci.pos < pos || curCls == some c
+  | some ci => ci.pos < pos || curCls.map (·.qn) == some c.qn
 
 /-! ## Function table `Φ(P)` -/
 

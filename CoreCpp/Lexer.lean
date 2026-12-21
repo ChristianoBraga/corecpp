@@ -50,16 +50,18 @@ def skipLine : List Char → List Char
   | '\n' :: cs => cs
   | _ :: cs => skipLine cs
 
-/-- The automaton. It discards white space and line comments, reads the longest
-run of digits as an integer literal and the longest run of identifier
-characters as an identifier, tries the symbols of three, two and one
-characters in that order, and ends the array with `eof`. -/
+/-- The automaton. It discards white space and line comments, rejects block
+comments `/* ... */`, reads the longest run of digits as an integer literal and
+the longest run of identifier characters as an identifier, tries the symbols of
+two and one characters in that order, and ends the array with `eof`. -/
 partial def run (cs : List Char) (acc : Array Token) : Except String (Array Token) :=
   match cs with
   | [] => .ok (acc.push .eof)
   | c :: rest =>
     if c.isWhitespace then run rest acc
     else if c == '/' && rest.head? == some '/' then run (skipLine rest) acc
+    else if c == '/' && rest.head? == some '*' then
+      .error "block comments /* ... */ are not part of Core C++"
     else if c.isDigit then
       let (digits, rest') := takeWhile Char.isDigit cs
       if digits.length > 1 && digits.front == '0' then
@@ -73,15 +75,12 @@ partial def run (cs : List Char) (acc : Array Token) : Except String (Array Toke
         .error s!"'{name}' is a reserved word of C++ outside Core C++"
       else run rest' (acc.push (identifier name))
     else
-      match matchSymbol symbols3 cs with
+      match matchSymbol symbols2 cs with
       | some (s, rest') => run rest' (acc.push (.sym s))
       | none =>
-        match matchSymbol symbols2 cs with
+        match matchSymbol symbols1 cs with
         | some (s, rest') => run rest' (acc.push (.sym s))
-        | none =>
-          match matchSymbol symbols1 cs with
-          | some (s, rest') => run rest' (acc.push (.sym s))
-          | none => .error s!"unexpected character '{c}'"
+        | none => .error s!"unexpected character '{c}'"
 
 /-- Marks as a namespace identifier every identifier whose next token is `::`.
 The pass runs over the token array, so it sees neither the white space nor the

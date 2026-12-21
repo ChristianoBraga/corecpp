@@ -384,7 +384,7 @@ The remaining expression and command typing rules follow.
    has type `nullptr_t, pr`. `this` has type `C*, pr` inside a member of C.
 2. **Unary operators, dereference and field access**. `-e` converts e to `int`
    and yields `int, pr`. `!e` converts e to `bool` and yields `bool, pr`. `*e`
-   requires e to convert to `τ*` (with τ a class or element type) and yields
+   requires e to have type `τ*` (with τ a class or element type) and yields
    `τ, lv`. `e.g` requires e to have complete class type κ, finds g in the
    first class S of `chain(κ)` declaring a member named g,
    `[class.member.lookup]`, checks that g is an accessible field of type τ,
@@ -412,7 +412,7 @@ The remaining expression and command typing rules follow.
 6. **Subscript `e₁[e₂]^ι`**. When e₁ has class type κ, member lookup in
    `chain(κ)` selects the unique viable overload `S::operator[](υ)`, yielding
    `τ, pr` when its result is τ or `τ, lv` when its result is `τ&`. Otherwise
-   e₁ converts to `τ*` with τ an element type (`int`, `bool` or a pointer
+   e₁ has type `τ*` with τ an element type (`int`, `bool` or a pointer
    type) and e₂ converts to `int`, yielding `τ, lv`.
 7. **Commands, assignment and local declarations**. A block `{ c̄ }` checks c̄
    in sequence and restores Γ on exit. `if (e) { c̄₁ } else { c̄₂ }` and
@@ -432,10 +432,10 @@ The remaining expression and command typing rules follow.
    substitution) to be a complete class κ with accessible constructor accepting
    ē, yielding `κ*, pr`. `(new τ[e]())^ι` requires τ to be an element type, e
    to convert to `int`, and `constEval(e)` not to yield a negative integer,
-   yielding `τ*, pr`. `(delete e)^ι` requires e to convert to `κ*` (never
+   yielding `τ*, pr`. `(delete e)^ι` requires e to have type `κ*` (never
    `nullptr_t` or an element pointer) with complete(κ, pos) and accessible
-   destructor, `[expr.delete]` ¶1, ¶5, ¶10. `delete[] e` requires e to convert
-   to `τ*` with τ an element type (never `nullptr_t` or `κ*`).
+   destructor, `[expr.delete]` ¶1, ¶5, ¶10. `delete[] e` requires e to have type
+   `τ*` with τ an element type (never `nullptr_t` or `κ*`).
 
 The partial function `constEval(e)` evaluates core constant expressions of B
 following `[expr.const]` ¶2. It folds integer, boolean and `nullptr` literals,
@@ -731,16 +731,16 @@ the evaluator follow as their interpreters. The blueprint chapters are
 rewritten with them.
 
 1. The transformation. The extended grammar, the abstract syntax of Core C++
-   and of B, a new lexer and parser, `CoreCpp/Transform.lean`, the origins,
-   the printer of the image and the tests with `g++`. A mode
+   and of B, the updated lexer and parser, `CoreCpp/Transform.lean`, the
+   printer of the image and the tests with `g++`. A mode
    `bin/corecpp bare` prints the image.
 2. The static semantics. Inst(P), 𝒞(P), Φ(P), the judgment ⊢ P ⇒ Δ in
    `CoreCpp/Bare/Static.lean`, the type checker as its interpreter, which
    computes Δ, and the static rules of the blueprint. `check` runs the new
    type checker.
 3. The dynamic semantics. The rule Run and the dynamic judgments in
-   `CoreCpp/Bare/Dynamic.lean`, the evaluator as its interpreter, the
-   admissible rules of the trace and the dynamic rules of the blueprint.
+   `CoreCpp/Bare/Dynamic.lean`, the evaluator as its interpreter, the origins
+   and admissible rules of the trace and the dynamic rules of the blueprint.
    `run` and `trace` run the new evaluator. The examples that use the library
    leave `examples/`, and those of `std::vector` return written with arrays.
    The current modules leave the code.

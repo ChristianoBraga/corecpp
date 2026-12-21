@@ -328,7 +328,15 @@ def runGrammarTests : IO Nat := do
   expect 30 (!parseBare "class A { public: int operator+(int x) override { return x; } }; int main() { return 0; }")
     "reject override on operator member"
 
-  return 30
+  -- Audit regressions: ExprStatement ternary+assign, new as UnaryExpr, reference field
+  expect 101 (!parseBare "int main() { int b = 1; int c = 2; true ? b : c = 5; return b; }")
+    "reject c ? a : b = 5 divergence"
+  expect 102 (!parseBare "int main() { return new int[5]()[0]; }")
+    "reject new int[5]()[0] without parens"
+  expect 103 (!parseBare "class A { public: int& x; }; int main() { return 0; }")
+    "reject reference field int& x;"
+
+  return 33
 
 /-! ## Tests 31–55: `Ty`, `constEval` and `Inst(P)` -/
 
@@ -524,12 +532,19 @@ def runTyConstInstTests : IO Nat := do
     , .fnDef .int "main" [] [.decl (.ptr (cTy "Loop" [.int])) "l" .nullptr, .ret (mkInt 0)] ]
   expect 53 (computeInst divergeProg == none) "computeInst diverging chain"
 
-  -- Test 54: computeInst exact depth 32 succeeds, depth 33 fails
+  -- Test 54: computeInst exact depth 32 succeeds, depth 33 fails (single & multi-seed)
   -- Chain of 33 templates T0..T32 has 32 instantiation steps; 34 templates has 33 steps.
+  let multiSeed34 : Program :=
+    match (mkTemplateChain 34).reverse with
+    | (.fnDef .int "main" [] body) :: restRev =>
+      restRev.reverse ++ [.fnDef .int "main" []
+        (.decl (.ptr (cTy "T1" [.ptr .int])) "p1" .nullptr :: body)]
+    | p => p
   expect 54
     ((computeInst (mkTemplateChain 33)).isSome &&
-     (computeInst (mkTemplateChain 34)).isNone)
-    "computeInst exact depth bound 32 vs 33"
+     (computeInst (mkTemplateChain 34)).isNone &&
+     (computeInst multiSeed34).isNone)
+    "computeInst exact depth bound 32 vs 33 (single and multi-seed)"
 
   -- Test 55: computeInst deduplicates repeated specializations
   let dupProg : Program :=
@@ -663,19 +678,28 @@ def runTableTests : IO Nat := do
      | _, _ => false)
     "opLookup hiding"
 
-  -- Test 68: complete checks declaration position and complete-class context
+  -- Test 68: complete checks declaration position, complete-class context and cross-specialization
   let fwdProg : Program :=
     [ .clsFwd "A"                       -- pos 0
     , .fnDecl .void "before" []         -- pos 1
     , .clsDef "A" none []               -- pos 2
     , .fnDef .int "main" [] [.ret (mkInt 0)] ] -- pos 3
   let ctFwd := buildClassTable fwdProg []
+  let xSpecProg : Program :=
+    [ .tmplDef ["T"] "Box" none [.field .pub (.tparam "T") "v"]
+    , .fnDef .int "main" []
+        [ .decl (.ptr (cTy "Box" [.int])) "bi" .nullptr
+        , .decl (.ptr (cTy "Box" [.bool])) "bb" .nullptr
+        , .ret (mkInt 0) ] ]
+  let ctXSpec := buildClassTable xSpecProg ((computeInst xSpecProg).getD [])
   expect 68
     (!ctFwd.complete (ck "A") 1 none &&
      !ctFwd.complete (ck "A") 2 none &&
      ctFwd.complete (ck "A") 2 (some (ck "A")) &&
-     ctFwd.complete (ck "A") 3 none)
-    "complete respects pos and complete-class context"
+     ctFwd.complete (ck "A") 3 none &&
+     ctXSpec.complete (ck "Box" [.int]) 0 (some (ck "Box" [.bool])) &&
+     !ctXSpec.complete (ck "Box" [.int]) 0 none)
+    "complete respects pos, complete-class context and cross-specialization"
 
   -- Test 69: buildFunTable includes defs, methods, ctors, dtors, specs (not forward decls)
   let specProg : Program :=
@@ -1912,7 +1936,83 @@ theorem test100 : ∀ Δ, ¬ ProgCheck prog100 Δ := by
   | tRetRef _ _ _ hr => simp at hr
   | tRetVoidExpr _ _ _ hr => simp at hr
 
-/-- Compile-time witness tying all 30 kernel-checked theorems (tests 71–100) together. -/
+-- Audit regressions 104–107: nonexistent class, namespace as type, unapplied template, use before decl
+def prog104 : Program :=
+  [ .fnDef .int "main" []
+      [ .decl (.ptr (cTy "Ghost")) "p" .nullptr
+      , .ret (mkInt 0) ] ]
+
+theorem test104 : ∀ Δ, ¬ ProgCheck prog104 Δ := by
+  intro Δ h
+  cases h with | prog insts hi _ hbodies _ _ =>
+  have : insts = [] := Option.some.inj (by rw [← hi]; rfl)
+  subst this
+  obtain ⟨Γ', hcs⟩ := hbodies
+    ⟨.fn "main" [], [], ⟨.int, false⟩, [.decl (.ptr (cTy "Ghost")) "p" .nullptr, .ret (mkInt 0)], 0, none, [], false⟩
+    (by simp [prog104, buildFunTable, buildClassTable, flattenProgram, flattenDecls, flattenDecl])
+  cases hcs with | cons _ _ _ _ _ hc _ =>
+  cases hc with | tDecl _ _ _ _ _ _ _ hdecl _ _ _ _ =>
+  simp [prog104, flattenProgram, flattenDecls, flattenDecl, isDeclaredAt, cTy] at hdecl
+
+def prog105 : Program :=
+  [ .ns "N" []
+  , .fnDef .int "main" []
+      [ .decl (.ptr (cTy "N")) "p" .nullptr
+      , .ret (mkInt 0) ] ]
+
+theorem test105 : ∀ Δ, ¬ ProgCheck prog105 Δ := by
+  intro Δ h
+  cases h with | prog insts hi _ hbodies _ _ =>
+  have : insts = [] := Option.some.inj (by rw [← hi]; rfl)
+  subst this
+  obtain ⟨Γ', hcs⟩ := hbodies
+    ⟨.fn "main" [], [], ⟨.int, false⟩, [.decl (.ptr (cTy "N")) "p" .nullptr, .ret (mkInt 0)], 0, none, [], false⟩
+    (by simp [prog105, buildFunTable, buildClassTable, flattenProgram, flattenDecls, flattenDecl])
+  cases hcs with | cons _ _ _ _ _ hc _ =>
+  cases hc with | tDecl _ _ _ _ _ _ _ hdecl _ _ _ _ =>
+  simp [prog105, flattenProgram, flattenDecls, flattenDecl, isDeclaredAt, cTy] at hdecl
+
+def prog106 : Program :=
+  [ .tmplDef ["T"] "Box" none [.field .pub (.tparam "T") "v"]
+  , .fnDef .int "main" []
+      [ .decl (.ptr (cTy "Box" [.int])) "ok" .nullptr
+      , .decl (.ptr (cTy "Box")) "bad" .nullptr
+      , .ret (mkInt 0) ] ]
+
+theorem test106 : ∀ Δ, ¬ ProgCheck prog106 Δ := by
+  intro Δ h
+  cases h with | prog insts hi _ hbodies _ _ =>
+  have : insts = [ck "Box" [.int]] := Option.some.inj (by rw [← hi]; rfl)
+  subst this
+  obtain ⟨Γ', hcs⟩ := hbodies
+    ⟨.fn "main" [], [], ⟨.int, false⟩,
+      [.decl (.ptr (cTy "Box" [.int])) "ok" .nullptr, .decl (.ptr (cTy "Box")) "bad" .nullptr, .ret (mkInt 0)],
+      1, none, [], false⟩
+    (by simp [prog106, buildFunTable, buildClassTable, flattenProgram, flattenDecls, flattenDecl])
+  cases hcs with | cons _ _ _ _ _ _ hcs1 =>
+  cases hcs1 with | cons _ _ _ _ _ hc2 _ =>
+  cases hc2 with | tDecl _ _ _ _ _ _ _ hdecl _ _ _ _ =>
+  simp [prog106, flattenProgram, flattenDecls, flattenDecl, isDeclaredAt, cTy] at hdecl
+
+def prog107 : Program :=
+  [ .fnDef .int "main" []
+      [ .decl (.ptr (cTy "Later")) "p" .nullptr
+      , .ret (mkInt 0) ]
+  , .clsDef "Later" none [] ]
+
+theorem test107 : ∀ Δ, ¬ ProgCheck prog107 Δ := by
+  intro Δ h
+  cases h with | prog insts hi _ hbodies _ _ =>
+  have : insts = [] := Option.some.inj (by rw [← hi]; rfl)
+  subst this
+  obtain ⟨Γ', hcs⟩ := hbodies
+    ⟨.fn "main" [], [], ⟨.int, false⟩, [.decl (.ptr (cTy "Later")) "p" .nullptr, .ret (mkInt 0)], 0, none, [], false⟩
+    (by simp [prog107, buildFunTable, buildClassTable, flattenProgram, flattenDecls, flattenDecl])
+  cases hcs with | cons _ _ _ _ _ hc _ =>
+  cases hc with | tDecl _ _ _ _ _ _ _ hdecl _ _ _ _ =>
+  simp [prog107, flattenProgram, flattenDecls, flattenDecl, isDeclaredAt, cTy] at hdecl
+
+/-- Compile-time witness tying all 34 kernel-checked theorems together. -/
 theorem allStaticTheorems :
     (ProgCheck prog71 emptyΔ) ∧
     (ProgCheck prog72' Δ72') ∧
@@ -1943,13 +2043,18 @@ theorem allStaticTheorems :
     (∀ Δ, ¬ ProgCheck prog97 Δ) ∧
     (∀ Δ, ¬ ProgCheck prog98 Δ) ∧
     (∀ Δ, ¬ ProgCheck prog99 Δ) ∧
-    (∀ Δ, ¬ ProgCheck prog100 Δ) :=
+    (∀ Δ, ¬ ProgCheck prog100 Δ) ∧
+    (∀ Δ, ¬ ProgCheck prog104 Δ) ∧
+    (∀ Δ, ¬ ProgCheck prog105 Δ) ∧
+    (∀ Δ, ¬ ProgCheck prog106 Δ) ∧
+    (∀ Δ, ¬ ProgCheck prog107 Δ) :=
   ⟨ test71, test72, test73, test74, test75
   , test76, test77, test78, test79, test80
   , test81, test82, test83, test84, test85
   , test86, test87, test88, test89, test90
   , test91, test92, test93, test94, test95
-  , test96, test97, test98, test99, test100 ⟩
+  , test96, test97, test98, test99, test100
+  , test104, test105, test106, test107 ⟩
 
 /-! ## Runner -/
 
@@ -1957,9 +2062,9 @@ theorem allStaticTheorems :
   let n1 ← runGrammarTests
   let n2 ← runTyConstInstTests
   let n3 ← runTableTests
-  let nTheorems := 30
+  let nTheorems := 34
   let total := n1 + n2 + n3 + nTheorems
-  expect 100 (total == 100) s!"expected 100 tests, got {total}"
-  IO.println s!"{total}/100 Bare Core C++ tests passed ({n1} grammar, {n2} types/constEval/Inst, {n3} tables, {nTheorems} static semantics theorems)"
+  expect 107 (total == 107) s!"expected 107 tests, got {total}"
+  IO.println s!"{total}/107 Bare Core C++ tests passed ({n1} grammar, {n2} types/constEval/Inst, {n3} tables, {nTheorems} static semantics theorems)"
 
 end BareTest

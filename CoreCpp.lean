@@ -11,3 +11,5 @@ import CoreCpp.Bare.Grammar
 import CoreCpp.Bare.Syntax
 import CoreCpp.Bare.Program
 import CoreCpp.Bare.Static
+import CoreCpp.Bare.Pretty
+import CoreCpp.Transform

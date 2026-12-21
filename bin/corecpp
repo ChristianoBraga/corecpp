@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$ROOT/.lake/build/bin/corecpp"
+if [[ ! -x "$BIN" ]] || find "$ROOT/CoreCpp" "$ROOT/Main.lean" -newer "$BIN" -print -quit | grep -q .; then
+  (cd "$ROOT" && lake build corecpp >/dev/null)
+fi
+exec "$BIN" "$@"

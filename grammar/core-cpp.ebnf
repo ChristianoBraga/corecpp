@@ -1,26 +1,33 @@
-(* The grammar of Core C++, section 1.2 of the blueprint, node gram_full. *)
+(* The grammar of Core C++, extended for Bare Core C++ (.claude/bare-core-cpp.md). *)
 (* TypeId, VarId, NsId and IntLit are token classes. NsId is an identifier of *)
 (* either case whose next token is ::. A quoted literal with a letter is a *)
 (* reserved word and any other quoted literal is a symbol. The start symbol is Program. *)
 (* CoreCpp/GrammarRules.lean is generated from this file by lake exe ebnf2lean. *)
 Program = { Declaration } ;
-Declaration = "namespace" Name "{" { Declaration } "}"
-            | "template" "<" "typename" TypeId { "," "typename" TypeId } ">" "class" ( TypeId ClassRest | VarId ";" )
+Declaration = Namespace
+            | TemplateClass
             | Class
             | Function
             ;
+Namespace = "namespace" Name "{" { NsDeclaration } "}" ;
+NsDeclaration = Namespace
+              | TemplateClass
+              | Class
+              ;
+TemplateClass = "template" "<" "typename" TypeId { "," "typename" TypeId } ">" "class" TypeId ClassBody ;
 Name = TypeId
      | VarId
      ;
-Class = "class" TypeId ClassRest ;
-ClassRest = [ ":" "public" ClassType ] "{" { Member } { Section } "}" ";" ;
+Class = "class" TypeId ( ";" | ClassBody ) ;
+ClassBody = [ ":" "public" ClassType ] "{" { Member } { Section } "}" ";" ;
 Section = ( "public" | "private" ) ":" { Member } ;
-Member = "virtual" ( Type [ "&" ] MemberRest | "~" TypeId "(" ")" Block )
+Member = "virtual" ( Type [ "&" ] VarId Params [ "override" ] Block | "~" TypeId "(" ")" Block )
        | "~" TypeId "(" ")" Block
-       | ( BasicType | NsId "::" QualTail [ "*" ] ) [ "&" ] MemberRest
-       | TypeId ( Params Block | [ TemplateArgs ] [ "*" ] [ "&" ] MemberRest )
+       | ( BasicType | "::" QualTail | NsId "::" QualTail ) { "*" } MemberRest
+       | TypeId ( Params Block | [ TemplateArgs ] { "*" } MemberRest )
        ;
-MemberRest = VarId ( ";" | Params [ "override" ] Block )
+MemberRest = "&" ( VarId Params [ "override" ] Block | "operator" Op Params Block )
+           | VarId ( ";" | Params [ "override" ] Block )
            | "operator" Op Params Block
            ;
 Op = "+"
@@ -39,28 +46,28 @@ Op = "+"
 Function = Type VarId Params ( Block | ";" ) ;
 Params = "(" [ Param { "," Param } ] ")" ;
 Param = Type [ "&" ] VarId ;
-Type = BasicType
-     | ClassType [ "*" ]
+Type = BasicType { "*" }
+     | ClassType { "*" }
      ;
-TemplateArg = Type [ "(" [ Type { "," Type } ] ")" ] ;
 BasicType = "int"
           | "bool"
           | "void"
           ;
-ClassType = NsId "::" QualTail
+ClassType = "::" QualTail
+          | NsId "::" QualTail
           | TypeId [ TemplateArgs ]
           ;
 QualTail = NsId "::" QualTail
-         | Name [ TemplateArgs ]
+         | TypeId [ TemplateArgs ]
          ;
-TemplateArgs = "<" TemplateArg { "," TemplateArg } ">" ;
+TemplateArgs = "<" Type { "," Type } ">" ;
 Block = "{" { Statement } "}" ;
 Statement = Block
           | "if" "(" Expr ")" Block [ "else" Block ]
           | "while" "(" Expr ")" Block
           | "for" "(" ForInit ";" Expr ";" ExprStatement ")" Block
           | "return" [ Expr ] ";"
-          | "delete" Expr ";"
+          | "delete" [ "[" "]" ] Expr ";"
           | LocalDecl ";"
           | ExprStatement ";"
           ;
@@ -70,7 +77,7 @@ LocalDecl = "auto" VarId "=" Expr
 ForInit = LocalDecl
         | ExprStatement
         ;
-ExprStatement = Expr [ "=" Expr ] ;
+ExprStatement = OrExpr ( "?" Expr ":" Expr | [ "=" Expr ] ) ;
 Expr = OrExpr [ "?" Expr ":" Expr ] ;
 OrExpr = AndExpr { "||" AndExpr } ;
 AndExpr = EqExpr { "&&" EqExpr } ;
@@ -79,26 +86,23 @@ RelExpr = AddExpr { ( "<" | "<=" | ">" | ">=" ) AddExpr } ;
 AddExpr = MulExpr { ( "+" | "-" ) MulExpr } ;
 MulExpr = UnaryExpr { ( "*" | "/" | "%" ) UnaryExpr } ;
 UnaryExpr = ( "!" | "-" | "*" ) UnaryExpr
+          | "new" NewTarget
           | PostfixExpr
           ;
 PostfixExpr = Primary Chain ;
-Chain = [ ( "[" Expr "]" Chain | "." VarId After | "->" VarId After | Args Chain ) ] ;
-After = Args Chain
-      | ChainNoCall
-      ;
-ChainNoCall = [ ( "[" Expr "]" Chain | "." VarId After | "->" VarId After ) ] ;
 Primary = IntLit
         | "true"
         | "false"
         | "nullptr"
         | "this"
-        | VarId
+        | VarId [ Args ]
         | "(" Expr ")"
-        | "new" ClassType NewArgs
         ;
+NewTarget = BasicType { "*" } "[" Expr "]" "(" ")"
+          | ClassType ( Args | { "*" } "[" Expr "]" "(" ")" )
+          ;
+Chain = [ ( "[" Expr "]" Chain | "." VarId After | "->" VarId After ) ] ;
+After = Args Chain
+      | Chain
+      ;
 Args = "(" [ Expr { "," Expr } ] ")" ;
-NewArgs = "(" [ NewArg { "," NewArg } ] ")" ;
-NewArg = Lambda
-       | Expr
-       ;
-Lambda = "[=]" Params "->" Type Block ;

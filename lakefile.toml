@@ -13,3 +13,7 @@ name = "CoreCpp"
 name = "ebnf2lean"
 srcDir = "tools"
 root = "Ebnf2Lean"
+
+[[lean_exe]]
+name = "corecpp"
+root = "Main"
