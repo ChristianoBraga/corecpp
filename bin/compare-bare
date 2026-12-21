@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+pass=0
+fail=0
+for f in "$ROOT"/examples/*.cpp; do
+  base="$(basename "$f")"
+  bare="$TMPDIR/${base%.cpp}.bare.cpp"
+  if ! "$ROOT/bin/corecpp" bare "$f" > "$bare" 2>"$TMPDIR/err.txt"; then
+    echo "FAIL (transform) $base: $(head -n 1 "$TMPDIR/err.txt")"
+    fail=$((fail + 1))
+    continue
+  fi
+  if ! g++ -std=c++17 -w "$f" -o "$TMPDIR/src.out" 2>"$TMPDIR/g1.txt" || \
+     ! g++ -std=c++17 -w "$bare" -o "$TMPDIR/bare.out" 2>"$TMPDIR/g2.txt"; then
+    echo "FAIL (g++) $base"
+    fail=$((fail + 1))
+    continue
+  fi
+  set +e
+  "$TMPDIR/src.out"; r1=$?
+  "$TMPDIR/bare.out"; r2=$?
+  set -e
+  if [[ "$r1" -eq "$r2" ]]; then
+    pass=$((pass + 1))
+  else
+    echo "FAIL (exit) $base: src=$r1 bare=$r2"
+    fail=$((fail + 1))
+  fi
+done
+
+echo "$pass/$((pass + fail)) examples matched g++ -std=c++17"
+exit "$fail"
