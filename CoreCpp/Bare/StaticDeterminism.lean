@@ -1,15 +1,21 @@
 import CoreCpp.Bare.Static
 
+set_option doc.verso true
+
 /-!
 # Determinism of Bare Core C++ static semantics
 
-Proves that the relational static semantics (`CoreCpp.Bare.Static.ProgCheck`)
-uniquely determines the static resolution map `Δ`:
+Proves that the relational static semantics of Bare Core C++
+({name}`CoreCpp.Bare.Static.ProgCheck`) uniquely determines the static
+resolution map $`\Delta` up to pointwise equality.
 
-```lean
-theorem progCheck_det {p : Program} {Δ₁ Δ₂ : Delta} :
-    Static.ProgCheck p Δ₁ → Static.ProgCheck p Δ₂ → ∀ k, Δ₁ k = Δ₂ k
-```
+## Properties
+
+* Inheritance chain antisymmetry ({lit}`chain_antisymm`).
+* Composite pointer type determinism ({lit}`compositePtr_det`).
+* Expression and expression list typing determinism ({lit}`hasType_det`, {lit}`exprsType_det`).
+* Command and command list typing determinism ({lit}`cmdCheck_det`, {lit}`cmdsCheck_det`).
+* Program static semantics determinism ({lit}`progCheck_det`).
 -/
 
 namespace CoreCpp.Bare.StaticDeterminism
@@ -123,6 +129,18 @@ private theorem chainAcyclic_go_mem_suffix {ct : ClassTable} :
                 fun _ => hsub c (List.mem_cons_self ..),
                 hgo'⟩
 
+/--
+Antisymmetry of inheritance chains in an acyclic class table.
+
+$$`\dfrac{\forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad B \in \mathrm{chain}(D) \qquad D \in \mathrm{chain}(B)}{B = D}\;\textsf{(Chain-Antisymm)}`
+
+Proof. Suppose toward a contradiction that $`B \neq D`. Since $`B \in \mathrm{chain}(D)`,
+class $`D` belongs to $`\mathcal{C}`, so $`\mathrm{chainAcyclic}(D)` holds.
+Traversing the acyclicity walk from $`D` with empty visited set until reaching
+$`B` yields a remaining fuel and visited set $`S'` containing $`D` from which
+the walk at $`B` succeeds. Every element of $`\mathrm{chain}(B)` must then lie
+outside $`S'`, contradicting $`D \in \mathrm{chain}(B)` and $`D \in S'`.
+-/
 theorem chain_antisymm {ct : ClassTable}
     (hacyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     {B D : ClassKey} (hBD : B ∈ ct.chain D) (hDB : D ∈ ct.chain B) : B = D := by
@@ -140,6 +158,21 @@ theorem chain_antisymm {ct : ClassTable}
 
 /-! ## Composite pointer type determinism -/
 
+/--
+Determinism of the composite pointer type relation.
+
+$$`\dfrac{\forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_{c1} \qquad \mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_{c2}}{\tau_{c1} = \tau_{c2}}\;\textsf{(CompositePtr-Det)}`
+
+Proof. By case analysis on both derivations of
+$`\mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_c`. Pairs of rules with
+incompatible operand shapes (such as $`\mathsf{nullptr\_t}` against a pointer
+type) are impossible. When one derivation uses {lit}`Comp-Eq`, {lit}`Comp-Null-L`
+or {lit}`Comp-Null-R`, or both use the same derived rule, the result equals one
+of the operand types immediately. When one derivation uses {lit}`Comp-Derived-L`
+with $`B \in \mathrm{chain}(D)` and the other uses {lit}`Comp-Derived-R` with
+$`D \in \mathrm{chain}(B)`, {name}`chain_antisymm` forces $`B = D`, so
+$`B* = D*`.
+-/
 theorem compositePtr_det {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     (hacyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     {τ₁ τ₂ τc₁ τc₂ : Ty}
@@ -287,6 +320,35 @@ private theorem uniqueViableFn_eq {fp : FlatProgram} {ct : ClassTable} {pos : De
 
 mutual
 
+/--
+Determinism of expression typing and label resolutions under well formedness.
+
+$$`\dfrac{\mathrm{wf}(P, I, \mathcal{C}, \Phi) \qquad \Gamma \vdash_{\Delta_1, F} e : \tau_1, k_1 \qquad \Gamma \vdash_{\Delta_2, F} e : \tau_2, k_2}{\tau_1 = \tau_2 \land k_1 = k_2 \land \forall \iota \in \mathrm{labels}(e),\ \Delta_1(F, \iota) = \Delta_2(F, \iota)}\;\textsf{(HasType-Det)}`
+
+Proof. By mutual structural induction on the derivation of
+$`\Gamma \vdash_{\Delta_1, F} e : \tau_1, k_1` together with {lit}`exprsType_det`,
+inverting the second derivation at each syntax form.
+
+* Literals, variables, {lit}`this`, unary operators, dereference and field access
+  have unique syntax directed rules and deterministic lookups in $`\Gamma`,
+  $`\mathrm{owner}(F)` and $`\mathrm{memberLookup}`.
+* Binary operators and subscript partition cleanly by operand type (class types
+  trigger {lit}`T-BinOp-Member` or {lit}`T-Index-Member` while non class types
+  trigger the mutually disjoint built in arithmetic, relational, equality and
+  array rules). Operator and method overload selection is unique by
+  {lit}`UniqueViableMethod` together with distinct method signatures per class
+  from $`\mathrm{wf}`.
+* Conditionals partition cleanly into {lit}`T-Cond-Void`, {lit}`T-Cond-Lval`,
+  {lit}`T-Cond-Pr-Basic` and {lit}`T-Cond-Pr-Ptr` by the branch types and value
+  categories, with {name}`compositePtr_det` ensuring unique pointer results.
+* Global calls use {lit}`UniqueViableFn` together with forward declaration
+  return type agreement from $`\mathrm{wf}`. Object and array {lit}`new`
+  expressions determine their class or initial value uniquely from
+  $`\theta(F)(\tau)`.
+* In every labelled rule, the unique resolution forces
+  $`\Delta_1(F, \iota) = \Delta_2(F, \iota)` at the root label, and the
+  induction hypotheses cover all subterm labels.
+-/
 theorem hasType_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ : FunTable}
     (hwf : WellFormed p insts ct φ)
     {Δ₁ Δ₂ : Delta} {entry : FunEntry} {Γ : TyEnv} {e : Expr} {τ₁ τ₂ : Ty} {k₁ k₂ : ValCat}
@@ -702,6 +764,17 @@ theorem hasType_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ 
       · rw [hΔ₁, hΔ₂]
       · exact hΔe ι' hmem
 
+/--
+Determinism of expression list typing and label resolutions.
+
+$$`\dfrac{\mathrm{wf}(P, I, \mathcal{C}, \Phi) \qquad \Gamma \vdash_{\Delta_1, F} \bar{e} :^* \mathit{args}_1 \qquad \Gamma \vdash_{\Delta_2, F} \bar{e} :^* \mathit{args}_2}{\mathit{args}_1 = \mathit{args}_2 \land \forall \iota \in \mathrm{labels}(\bar{e}),\ \Delta_1(F, \iota) = \Delta_2(F, \iota)}\;\textsf{(ExprsType-Det)}`
+
+Proof. By mutual induction on the derivation of
+$`\Gamma \vdash_{\Delta_1, F} \bar{e} :^* \mathit{args}_1` with {name}`hasType_det`.
+The empty list yields equality vacuously; for $`e \mathbin{::} \bar{e}`,
+{name}`hasType_det` equates the head type, value category and head labels while
+the induction hypothesis equates the tail list and remaining labels.
+-/
 theorem exprsType_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ : FunTable}
     (hwf : WellFormed p insts ct φ)
     {Δ₁ Δ₂ : Delta} {entry : FunEntry} {Γ : TyEnv} {es : List Expr}
@@ -733,6 +806,21 @@ end
 
 mutual
 
+/--
+Determinism of command typing, output environments and label resolutions.
+
+$$`\dfrac{\mathrm{wf}(P, I, \mathcal{C}, \Phi) \qquad \Gamma \vdash_{\Delta_1, F} c \dashv \Gamma_1' \qquad \Gamma \vdash_{\Delta_2, F} c \dashv \Gamma_2'}{\Gamma_1' = \Gamma_2' \land \forall \iota \in \mathrm{labels}(c),\ \Delta_1(F, \iota) = \Delta_2(F, \iota)}\;\textsf{(CmdCheck-Det)}`
+
+Proof. By mutual structural induction on the derivation of
+$`\Gamma \vdash_{\Delta_1, F} c \dashv \Gamma_1'` with {lit}`cmdsCheck_det`,
+appealing to {name}`hasType_det` on every subexpression. Blocks, conditionals,
+loops, returns, assignments, expression statements and {lit}`delete` commands
+preserve $`\Gamma` unchanged. Explicit and reference declarations extend
+$`\Gamma` with $`\theta(F)(\tau)`, and {lit}`auto` declarations extend $`\Gamma`
+with the unique expression type from {name}`hasType_det`. For
+$`(\mathtt{delete}\ e)^\iota`, the unique pointer target class $`\kappa` forces
+$`\Delta_1(F, \iota) = \Delta_2(F, \iota) = \mathsf{deleteCls}(\kappa)`.
+-/
 theorem cmdCheck_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ : FunTable}
     (hwf : WellFormed p insts ct φ)
     {Δ₁ Δ₂ : Delta} {entry : FunEntry} {Γ Γ₁' Γ₂' : TyEnv} {c : Cmd}
@@ -856,6 +944,18 @@ theorem cmdCheck_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ
       obtain ⟨_, _, hΔ⟩ := hasType_det hwf he₁ he₂
       exact ⟨rfl, fun ι hι => hΔ ι (by simpa [Cmd.labels] using hι)⟩
 
+/--
+Determinism of sequential command list typing and label resolutions.
+
+$$`\dfrac{\mathrm{wf}(P, I, \mathcal{C}, \Phi) \qquad \Gamma \vdash_{\Delta_1, F} \bar{c} \dashv^* \Gamma_1' \qquad \Gamma \vdash_{\Delta_2, F} \bar{c} \dashv^* \Gamma_2'}{\Gamma_1' = \Gamma_2' \land \forall \iota \in \mathrm{labels}(\bar{c}),\ \Delta_1(F, \iota) = \Delta_2(F, \iota)}\;\textsf{(CmdsCheck-Det)}`
+
+Proof. By mutual induction on the derivation of
+$`\Gamma \vdash_{\Delta_1, F} \bar{c} \dashv^* \Gamma_1'` with {name}`cmdCheck_det`.
+The empty list preserves $`\Gamma` with no labels. For $`c \mathbin{::} \bar{c}`,
+{name}`cmdCheck_det` forces both derivations to share the intermediate
+environment $`\Gamma_1` and agree on $`\mathrm{labels}(c)`, allowing the
+induction hypothesis to apply to $`\bar{c}` from $`\Gamma_1`.
+-/
 theorem cmdsCheck_det {p : Program} {insts : List ClassKey} {ct : ClassTable} {φ : FunTable}
     (hwf : WellFormed p insts ct φ)
     {Δ₁ Δ₂ : Delta} {entry : FunEntry} {Γ Γ₁' Γ₂' : TyEnv} {cs : List Cmd}
@@ -882,6 +982,23 @@ end
 
 /-! ## Program static semantics determinism -/
 
+/--
+Determinism of the Bare Core C++ program static semantics.
+
+$$`\dfrac{\vdash P \Rightarrow \Delta_1 \qquad \vdash P \Rightarrow \Delta_2}{\forall k,\ \Delta_1(k) = \Delta_2(k)}\;\textsf{(Prog-Det)}`
+
+Proof. Invert both derivations by {lit}`Prog`. Because {name}`CoreCpp.Bare.computeInst`
+is deterministic, both derivations share the specialization set $`I`, class table
+$`\mathcal{C}(P, I)` and function table $`\Phi(P, \mathcal{C})`, and satisfy
+$`\mathrm{wf}(P, I, \mathcal{C}, \Phi)`. Fix any key $`k = (F, \iota)`.
+
+* If $`(F, \iota) \in \mathrm{labels}(\Phi)`, then some entry $`F \in \Phi`
+  contains $`\iota` in its body; both derivations check $`\mathrm{body}(F)` from
+  $`\Gamma_F`, so {name}`cmdsCheck_det` yields $`\Delta_1(F, \iota) = \Delta_2(F, \iota)`.
+* If $`(F, \iota) \notin \mathrm{labels}(\Phi)`, the domain premise
+  $`\mathrm{dom}(\Delta_i) = \mathrm{labels}(\Phi)` forces
+  $`\Delta_1(F, \iota) = \mathsf{none} = \Delta_2(F, \iota)`.
+-/
 theorem progCheck_det {p : Program} {Δ₁ Δ₂ : Delta} :
     Static.ProgCheck p Δ₁ → Static.ProgCheck p Δ₂ → ∀ k, Δ₁ k = Δ₂ k := by
   intro h₁ h₂ ⟨F, ι⟩

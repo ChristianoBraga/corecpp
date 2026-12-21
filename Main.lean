@@ -5,7 +5,7 @@ import CoreCpp
 
 Supports:
 * `bare <file | ->` — lex, parse, transform into Bare Core C++ (`B`), and print concrete syntax.
-* `check <file | ->` — lex, parse, transform into `B`, and type check via `CoreCpp.Bare.Check.check`.
+* `check <file | ->` — lex, parse, and type check via `CoreCpp.Check.check`.
 
 Exits with code 0 on success and 1 on any lex, parse, transformation or static error.
 -/
@@ -20,7 +20,7 @@ def readInput (path : String) : IO String := do
 def usage : String :=
   "usage: corecpp [bare|check] <file | ->"
 
-def parseAndTransform (path : String) : IO (Option CoreCpp.Bare.Program) := do
+def readAndParse (path : String) : IO (Option CoreCpp.Program) := do
   let src ←
     try readInput path
     catch e =>
@@ -31,26 +31,26 @@ def parseAndTransform (path : String) : IO (Option CoreCpp.Bare.Program) := do
     IO.eprintln err
     return none
   | .ok prog =>
-    match CoreCpp.Transform.transform prog with
-    | .error err =>
-      IO.eprintln err
-      return none
-    | .ok bareProg =>
-      return some bareProg
+    return some prog
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["bare", path] =>
-    match ← parseAndTransform path with
+    match ← readAndParse path with
     | none => return 1
-    | some bareProg =>
-      IO.println (CoreCpp.Bare.Pretty.print bareProg)
-      return 0
+    | some prog =>
+      match CoreCpp.Transform.transform prog with
+      | .error err =>
+        IO.eprintln err
+        return 1
+      | .ok bareProg =>
+        IO.println (CoreCpp.Bare.Pretty.print bareProg)
+        return 0
   | ["check", path] =>
-    match ← parseAndTransform path with
+    match ← readAndParse path with
     | none => return 1
-    | some bareProg =>
-      match CoreCpp.Bare.Check.check bareProg with
+    | some prog =>
+      match CoreCpp.Check.check prog with
       | .error err =>
         IO.eprintln err
         return 1

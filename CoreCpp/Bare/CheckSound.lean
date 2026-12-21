@@ -1,10 +1,23 @@
 import CoreCpp.Bare.Check
 
+set_option doc.verso true
+
 /-!
 # Soundness of the executable Bare Core C++ type checker
 
-Proves that whenever `CoreCpp.Bare.Check.check p = .ok Δ`, the relational
-static semantics judgment `CoreCpp.Bare.Static.ProgCheck p Δ` holds.
+Proves that whenever {name}`CoreCpp.Bare.Check.check` accepts a Bare Core C++
+program $`P` with resolution map $`\Delta`, the relational static semantics
+judgment $`\vdash P \Rightarrow \Delta` ({name}`CoreCpp.Bare.Static.ProgCheck`)
+holds.
+
+## Properties
+
+* {lit}`DeltaMap` consistency and domain characterization ({lit}`DeltaMap.isConsistent_sound`, {lit}`DeltaMap.toDelta_isSome_iff`).
+* Soundness and completeness of decidable conversion, composite pointer, parameter acceptance and well formedness predicates.
+* Soundness of overload resolution ({lit}`resolveFn_sound`, {lit}`resolveMethod_sound`).
+* Soundness of declaration well formedness checking ({lit}`checkWellFormed_sound`).
+* Label key agreement across expressions, commands and function entries ({lit}`checkExpr_labels`, {lit}`checkCmd_labels`, {lit}`checkEntries_labels`).
+* Soundness of expression, command, entry and program type checking ({lit}`checkExpr_sound`, {lit}`checkCmd_sound`, {lit}`checkEntries_sound`, {lit}`check_sound`).
 -/
 
 namespace CoreCpp.Bare.CheckSound
@@ -13,7 +26,7 @@ open CoreCpp.Bare
 open CoreCpp.Bare.Static
 open CoreCpp.Bare.Check
 
-/-! ## Auxiliary lemmas for `Except` and `DeltaMap` -/
+/-! ## Auxiliary lemmas for {name}`Except` and {name}`DeltaMap` -/
 
 private theorem except_bind_eq_ok {ε α β : Type _} {x : Except ε α} {f : α → Except ε β} {r : β} :
     (Except.bind x f = .ok r) ↔ ∃ a, x = .ok a ∧ f a = .ok r := by
@@ -54,6 +67,15 @@ private theorem except_ite_or_bne_err {α β : Type _} [BEq α] [LawfulBEq α] [
 private theorem except_bind_error {ε α β : Type _} (e : ε) (f : α → Except ε β) :
     Except.bind (Except.error e) f = Except.error e := rfl
 
+/--
+Consistency soundness of a synthesized resolution list.
+
+$$`\dfrac{\mathrm{isConsistent}(m) = \mathsf{true} \qquad (k, r) \in m}{\mathrm{toDelta}(m)(k) = \mathsf{some}\,r}\;\textsf{(DeltaMap-Consistent-Sound)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.DeltaMap.isConsistent` and apply
+$`\mathrm{List.all}` to $`(k, r) \in m`, turning Boolean equality into
+propositional equality.
+-/
 theorem DeltaMap.isConsistent_sound {m : DeltaMap} (h : m.isConsistent = true) :
     ∀ x ∈ m, m.toDelta x.1 = some x.2 := by
   intro x hx
@@ -61,6 +83,16 @@ theorem DeltaMap.isConsistent_sound {m : DeltaMap} (h : m.isConsistent = true) :
   rw [List.all_eq_true] at h
   exact eq_of_beq (h x hx)
 
+/--
+Domain characterization of the total lookup induced by a {lit}`DeltaMap`.
+
+$$`\dfrac{}{\mathrm{toDelta}(m)(k)\text{ is defined} \iff k \in \mathrm{map}(\pi_1, m)}\;\textsf{(DeltaMap-Dom)}`
+
+Proof. Split on the result of searching $`m` for key $`k`. If {lit}`find?`
+returns {lit}`none`, no entry has first projection $`k`, so neither side holds.
+If {lit}`find?` returns {lit}`some x`, then $`x \in m` with $`\pi_1(x) = k`, so
+both sides hold.
+-/
 theorem DeltaMap.toDelta_isSome_iff (m : DeltaMap) (k : Sig × Label) :
     (m.toDelta k).isSome ↔ k ∈ m.map Prod.fst := by
   unfold DeltaMap.toDelta
@@ -78,6 +110,17 @@ theorem DeltaMap.toDelta_isSome_iff (m : DeltaMap) (k : Sig × Label) :
 
 /-! ## Decidable helper soundness and completeness -/
 
+/--
+Soundness of the decidable implicit conversion check.
+
+$$`\dfrac{\mathrm{convertsBool}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{true}}{\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2}\;\textsf{(Converts-Sound)}`
+
+Proof. By case analysis on $`\tau_1` and $`\tau_2`. Null pointer conversion
+produces {lit}`Conv-Null`. Two class pointers satisfy either equality plus
+validity (producing {lit}`Conv-Refl`) or chain membership plus completeness
+(producing {lit}`Conv-Derived`). All other cases require equality plus value
+type validity, producing {lit}`Conv-Refl`.
+-/
 theorem convertsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ : Ty} (h : convertsBool ct pos curCls τ₁ τ₂ = true) :
     Converts ct pos curCls τ₁ τ₂ := by
@@ -116,6 +159,16 @@ theorem convertsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option Cl
     rcases h with ⟨rfl, hval⟩
     exact .refl _ hval
 
+/--
+Completeness of the decidable implicit conversion check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2}{\mathrm{convertsBool}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{true}}\;\textsf{(Converts-Complete)}`
+
+Proof. By case analysis on the derivation of
+$`\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2`. Each constructor
+({lit}`Conv-Refl`, {lit}`Conv-Null`, {lit}`Conv-Derived`) directly satisfies the
+corresponding Boolean branch of {name}`CoreCpp.Bare.Check.convertsBool`.
+-/
 theorem convertsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ : Ty} (h : Converts ct pos curCls τ₁ τ₂) :
     convertsBool ct pos curCls τ₁ τ₂ = true := by
@@ -141,11 +194,30 @@ theorem convertsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option
       List.contains_eq_mem, decide_eq_true_eq]
     exact Or.inr ⟨hmem, hcomp⟩
 
+/--
+Equivalence between {name}`CoreCpp.Bare.Check.convertsBool` and
+{name}`CoreCpp.Bare.Static.Converts`.
+
+$$`\dfrac{}{\mathrm{convertsBool}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{true} \iff \mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2}\;\textsf{(Converts-Iff)}`
+
+Proof. Combine {name}`convertsBool_sound` and {name}`convertsBool_complete`.
+-/
 theorem convertsBool_iff {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ : Ty} :
     convertsBool ct pos curCls τ₁ τ₂ = true ↔ Converts ct pos curCls τ₁ τ₂ :=
   ⟨convertsBool_sound, convertsBool_complete⟩
 
+/--
+Soundness of the composite pointer type computation.
+
+$$`\dfrac{\mathrm{compositePtr?}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{some}\,\tau_c}{\mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_c}\;\textsf{(CompositePtr-Sound)}`
+
+Proof. By case analysis on $`\tau_1`, $`\tau_2` and the guarded branches of
+{name}`CoreCpp.Bare.Check.compositePtr?`. Each succeeding branch matches one
+constructor of {name}`CoreCpp.Bare.Static.CompositePtr` ({lit}`Comp-Null-L`,
+{lit}`Comp-Null-R`, {lit}`Comp-Eq`, {lit}`Comp-Derived-L` or
+{lit}`Comp-Derived-R`).
+-/
 theorem compositePtr?_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ τc : Ty} (h : compositePtr? ct pos curCls τ₁ τ₂ = some τc) :
     CompositePtr ct pos curCls τ₁ τ₂ τc := by
@@ -208,10 +280,28 @@ theorem compositePtr?_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option C
       cases t₁ <;> simp [compositePtr?] at h
   | _ => simp [compositePtr?] at h
 
+/--
+The left operand of a composite pointer judgment is never $`\mathsf{void}`.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_c}{\tau_1 \neq \mathsf{void}}\;\textsf{(CompositePtr-Left-NonVoid)}`
+
+Proof. By case analysis on the derivation; every constructor fixes $`\tau_1` as
+either $`\mathsf{nullptr\_t}` or a pointer type $`\tau*`.
+-/
 theorem CompositePtr.left_ne_void {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ τc : Ty} (h : CompositePtr ct pos curCls τ₁ τ₂ τc) : τ₁ ≠ .void := by
   cases h <;> intro heq <;> cases heq
 
+/--
+Soundness of the decidable single argument acceptance check.
+
+$$`\dfrac{\mathrm{argAcceptsBool}(\mathcal{C}, \mathrm{pos}, C?, \upsilon, \tau, k) = \mathsf{true}}{\mathrm{pos}, C? \vdash (\tau, k) \lhd \upsilon}\;\textsf{(ArgAccepts-Sound)}`
+
+Proof. Split on whether $`\upsilon` is by reference. A reference parameter
+requires $`k = \mathsf{lv}`, exact type equality and type validity, giving
+{lit}`Arg-Ref`. A value parameter requires value type validity and
+{name}`convertsBool_sound`, giving {lit}`Arg-Val`.
+-/
 theorem argAcceptsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {u : ParamTy} {τ : Ty} {k : ValCat} (h : argAcceptsBool ct pos curCls u τ k = true) :
     ArgAccepts ct pos curCls u τ k := by
@@ -225,6 +315,14 @@ theorem argAcceptsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option 
     rcases h with ⟨⟨rfl, rfl⟩, hval⟩
     exact .byRef τ hval
 
+/--
+Completeness of the decidable single argument acceptance check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash (\tau, k) \lhd \upsilon}{\mathrm{argAcceptsBool}(\mathcal{C}, \mathrm{pos}, C?, \upsilon, \tau, k) = \mathsf{true}}\;\textsf{(ArgAccepts-Complete)}`
+
+Proof. By case analysis on {lit}`Arg-Val` (using {name}`convertsBool_complete`)
+and {lit}`Arg-Ref`.
+-/
 theorem argAcceptsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {u : ParamTy} {τ : Ty} {k : ValCat} (h : ArgAccepts ct pos curCls u τ k) :
     argAcceptsBool ct pos curCls u τ k = true := by
@@ -234,6 +332,15 @@ theorem argAcceptsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Opti
   | byRef τ hval =>
     simp [argAcceptsBool, hval]
 
+/--
+Soundness of the decidable argument list acceptance check.
+
+$$`\dfrac{\mathrm{argsAcceptBool}(\mathcal{C}, \mathrm{pos}, C?, \bar{\upsilon}, (\bar{\tau}, \bar{k})) = \mathsf{true}}{\mathrm{pos}, C? \vdash (\bar{\tau}, \bar{k}) \lhd^* \bar{\upsilon}}\;\textsf{(ArgsAccept-Sound)}`
+
+Proof. By structural induction on the parameter and argument lists in lockstep,
+applying {name}`argAcceptsBool_sound` at each head element. Mismatched lengths
+return {lit}`false`.
+-/
 theorem argsAcceptBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey} :
     ∀ {ps : List ParamTy} {args : List (Ty × ValCat)},
       argsAcceptBool ct pos curCls ps args = true →
@@ -245,6 +352,14 @@ theorem argsAcceptBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option 
   | [], _ :: _, h | _ :: _, [], h => by
     simp [argsAcceptBool] at h
 
+/--
+Completeness of the decidable argument list acceptance check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash (\bar{\tau}, \bar{k}) \lhd^* \bar{\upsilon}}{\mathrm{argsAcceptBool}(\mathcal{C}, \mathrm{pos}, C?, \bar{\upsilon}, (\bar{\tau}, \bar{k})) = \mathsf{true}}\;\textsf{(ArgsAccept-Complete)}`
+
+Proof. By induction on the derivation of {name}`CoreCpp.Bare.Static.ArgsAccept`,
+using {name}`argAcceptsBool_complete` in the cons case.
+-/
 theorem argsAcceptBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {ps : List ParamTy} {args : List (Ty × ValCat)}
     (h : ArgsAccept ct pos curCls ps args) :
@@ -254,12 +369,30 @@ theorem argsAcceptBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Opti
   | cons p ps τ k rest harg _ ih =>
     simp [argsAcceptBool, argAcceptsBool_complete harg, ih]
 
+/--
+Soundness of the decidable access control predicate.
+
+$$`\dfrac{\mathrm{accessibleBool}(C?, S, a) = \mathsf{true}}{\mathrm{accessible}(C?, S, a)}\;\textsf{(Accessible-Sound)}`
+
+Proof. Reflect Boolean disjunction and equality into propositional disjunction
+$`a = \mathsf{public} \lor C? = \mathsf{some}\,S`.
+-/
 theorem accessibleBool_sound {curCls : Option ClassKey} {owner : ClassKey} {vis : Vis}
     (h : accessibleBool curCls owner vis = true) :
     Accessible curCls owner vis := by
   simp only [accessibleBool, Bool.or_eq_true, beq_iff_eq] at h
   exact h
 
+/--
+Soundness of the decidable duplicate free list test.
+
+$$`\dfrac{\mathrm{nodupBool}(\mathit{xs}) = \mathsf{true}}{\mathrm{Nodup}(\mathit{xs})}\;\textsf{(Nodup-Sound)}`
+
+Proof. By structural induction on $`\mathit{xs}`. The empty list is trivially
+duplicate free; for $`x \mathbin{::} \mathit{xs}`, reflecting
+$`\neg\mathrm{contains}(\mathit{xs}, x)` yields $`x \notin \mathit{xs}`, and
+the induction hypothesis gives $`\mathrm{Nodup}(\mathit{xs})`.
+-/
 theorem nodupBool_sound {α : Type _} [BEq α] [LawfulBEq α] :
     ∀ {xs : List α}, nodupBool xs = true → xs.Nodup
   | [], _ => List.nodup_nil
@@ -268,12 +401,28 @@ theorem nodupBool_sound {α : Type _} [BEq α] [LawfulBEq α] :
       decide_eq_false_iff_not] at h
     exact List.nodup_cons.mpr ⟨h.1, nodupBool_sound h.2⟩
 
+/--
+Soundness of the decidable parameter type validity check.
+
+$$`\dfrac{\mathrm{validParamTyBool}(\mathcal{C}, \upsilon) = \mathsf{true}}{\mathrm{validParamTy}(\mathcal{C}, \upsilon)}\;\textsf{(ValidParamTy-Sound)}`
+
+Proof. Split on whether $`\upsilon` is by reference; both branches match
+{name}`CoreCpp.Bare.Static.validParamTy` directly.
+-/
 theorem validParamTyBool_sound {ct : ClassTable} {p : ParamTy}
     (h : validParamTyBool ct p = true) : validParamTy ct p := by
   unfold validParamTyBool at h
   unfold validParamTy
   cases hbr : p.byRef <;> simp [hbr] at h ⊢ <;> exact h
 
+/--
+Soundness of the decidable method return type validity check.
+
+$$`\dfrac{\mathrm{validMethodRetBool}(\mathcal{C}, \upsilon) = \mathsf{true}}{\mathrm{validMethodRet}(\mathcal{C}, \upsilon)}\;\textsf{(ValidMethodRet-Sound)}`
+
+Proof. Split on whether $`\upsilon` is by reference, reflecting Boolean
+disjunction in the value return case.
+-/
 theorem validMethodRetBool_sound {ct : ClassTable} {u : ParamTy}
     (h : validMethodRetBool ct u = true) : validMethodRet ct u := by
   unfold validMethodRetBool at h
@@ -284,11 +433,27 @@ theorem validMethodRetBool_sound {ct : ClassTable} {u : ParamTy}
     simp only [hbr, Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at h ⊢
     exact h
 
+/--
+Soundness of the decidable global function return type validity check.
+
+$$`\dfrac{\mathrm{validFnRetBool}(\mathcal{C}, \tau) = \mathsf{true}}{\mathrm{validFnRet}(\mathcal{C}, \tau)}\;\textsf{(ValidFnRet-Sound)}`
+
+Proof. Reflect Boolean disjunction and equality into
+$`\tau = \mathsf{void} \lor \mathrm{validValueTy}(\tau)`.
+-/
 theorem validFnRetBool_sound {ct : ClassTable} {τ : Ty}
     (h : validFnRetBool ct τ = true) : validFnRet ct τ := by
   simp only [validFnRetBool, Bool.or_eq_true, beq_iff_eq] at h
   exact h
 
+/--
+Soundness of the constructor and destructor name matching check.
+
+$$`\dfrac{\mathrm{ctorDtorNamesMatchBool}(C, \bar{\mu}) = \mathsf{true}}{\mathrm{ctorDtorNamesMatch}(C, \bar{\mu})}\;\textsf{(CtorDtorNames-Sound)}`
+
+Proof. Apply $`\mathrm{List.all}` to an arbitrary member $`\mu \in \bar{\mu}`
+and reflect equality on constructor and destructor cases.
+-/
 theorem ctorDtorNamesMatchBool_sound {clsName : String} {ms : List Member}
     (h : ctorDtorNamesMatchBool clsName ms = true) :
     ctorDtorNamesMatch clsName ms := by
@@ -306,6 +471,19 @@ theorem ctorDtorNamesMatchBool_sound {clsName : String} {ms : List Member}
 
 /-! ## Overload resolution soundness -/
 
+/--
+Soundness of global function overload resolution.
+
+$$`\dfrac{\mathrm{resolveFn}(\mathrm{fp}, \mathcal{C}, \mathrm{pos}, C?, f, \mathit{args}) = \mathsf{ok}\,(\bar{\upsilon}, \tau)}{\mathrm{viableFn}(F, f, \mathit{args}) = (\bar{\upsilon}, \tau)}\;\textsf{(ResolveFn-Sound)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.resolveFn`. Success implies
+$`f \neq \mathtt{main}` and a non empty filtered candidate list
+$`d \mathbin{::} \mathit{rest}` whose entries all share parameter list
+$`\bar{\upsilon}`. By membership in the filter and {name}`argsAcceptBool_sound`,
+$`d` is a viable candidate. Any other viable candidate $`d'` satisfies the
+filter predicate by {name}`argsAcceptBool_complete`, hence lies in
+$`d \mathbin{::} \mathit{rest}` and has parameter list $`\bar{\upsilon}`.
+-/
 theorem resolveFn_sound {fp : FlatProgram} {ct : ClassTable} {pos : DeclPos}
     {curCls : Option ClassKey} {f : String} {args : List (Ty × ValCat)}
     {ps : List ParamTy} {ret : Ty}
@@ -349,6 +527,18 @@ theorem resolveFn_sound {fp : FlatProgram} {ct : ClassTable} {pos : DeclPos}
       have heq := eq_of_beq (hall d' hd'_rest)
       exact hps'.trans heq
 
+/--
+Soundness of method overload resolution within a single class.
+
+$$`\dfrac{\mathrm{resolveMethod}(\mathcal{C}, \mathrm{pos}, C?, S, \ell, \mathit{ms}, \mathit{args}) = \mathsf{ok}\,\mathit{md}}{\mathrm{viableMethod}(F, \mathit{ms}, \mathit{args}) = \mathit{md}}\;\textsf{(ResolveMethod-Sound)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.resolveMethod`. Success produces a non
+empty filtered list $`\mathit{md}_0 \mathbin{::} \mathit{rest}` where every
+element shares the parameter type list of $`\mathit{md}_0`. Viability of
+$`\mathit{md}_0` follows by {name}`argsAcceptBool_sound`, and uniqueness follows
+because every viable $`\mathit{md}' \in \mathit{ms}` passes the filter by
+{name}`argsAcceptBool_complete`.
+-/
 theorem resolveMethod_sound {ct : ClassTable} {pos : DeclPos}
     {curCls : Option ClassKey} {owner : ClassKey} {label : String}
     {ms : List MethodInfo} {args : List (Ty × ValCat)} {md : MethodInfo}
@@ -377,7 +567,7 @@ theorem resolveMethod_sound {ct : ClassTable} {pos : DeclPos}
     · rw [List.all_eq_true] at hall
       exact eq_of_beq (hall md' hmd'_rest)
 
-/-! ## Declaration well-formedness soundness (`checkWellFormed_sound`) -/
+/-! ## Declaration well formedness soundness ({lit}`checkWellFormed_sound`) -/
 
 private theorem checkMethod_sound {ct : ClassTable} {ci : ClassInfo} {m : MethodInfo}
     (h : checkMethod ct ci m = .ok ()) :
@@ -651,6 +841,17 @@ private theorem checkClassInfoList_sound {ct : ClassTable} :
     · exact checkClassInfo_sound hci
     · exact checkClassInfoList_sound hrest ci' hmem'
 
+/--
+Soundness of declaration well formedness checking.
+
+$$`\dfrac{\mathrm{checkWellFormed}(P, I, \mathcal{C}, \Phi) = \mathsf{ok}\,()}{\mathrm{wf}(P, I, \mathcal{C}, \Phi)}\;\textsf{(WellFormed-Sound)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.checkWellFormed` and invert each guard
+in sequence. Every Boolean check reflects directly into the corresponding field
+of {name}`CoreCpp.Bare.Static.WellFormed` via {name}`nodupBool_sound`,
+{name}`validFnRetBool_sound`, {name}`validParamTyBool_sound`,
+{name}`ctorDtorNamesMatchBool_sound` and per class checking soundness.
+-/
 theorem checkWellFormed_sound {p : Program} {insts : List ClassKey}
     {ct : ClassTable} {φ : FunTable}
     (h : checkWellFormed p insts ct φ = .ok ()) :
@@ -766,6 +967,16 @@ theorem checkWellFormed_sound {p : Program} {insts : List ClassKey}
 
 mutual
 
+/--
+Synthesized {lit}`DeltaMap` keys for an expression match its AST labels in order.
+
+$$`\dfrac{\mathrm{checkExpr}(\mathrm{fp}, \mathcal{C}, F, \Gamma, e) = \mathsf{ok}\,(\tau, k, m)}{\mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(e))}\;\textsf{(CheckExpr-Labels)}`
+
+Proof. By mutual structural induction on $`e` with {lit}`checkExprs_labels`.
+Unlabelled expressions emit the empty list; each labelled expression prepends
+$`(F, \iota)` to the concatenation of its subexpressions' maps, matching the
+definition of {name}`CoreCpp.Bare.Expr.labels`.
+-/
 theorem checkExpr_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
     {Γ : TyEnv} : ∀ {e : Expr} {τ : Ty} {k : ValCat} {m : DeltaMap},
     checkExpr fp ct entry Γ e = .ok (τ, k, m) →
@@ -1011,6 +1222,13 @@ theorem checkExpr_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
       · injection h with h; injection h with _ h; injection h with _ h; subst h
         simp [Expr.labels, ih]
 
+/--
+Synthesized {lit}`DeltaMap` keys for an expression list match its AST labels.
+
+$$`\dfrac{\mathrm{checkExprs}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{e}) = \mathsf{ok}\,(\mathit{args}, m)}{\mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(\bar{e}))}\;\textsf{(CheckExprs-Labels)}`
+
+Proof. By mutual structural induction on $`\bar{e}` with {name}`checkExpr_labels`.
+-/
 theorem checkExprs_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
     {Γ : TyEnv} : ∀ {es : List Expr} {args : List (Ty × ValCat)} {m : DeltaMap},
     checkExprs fp ct entry Γ es = .ok (args, m) →
@@ -1030,6 +1248,16 @@ end
 
 mutual
 
+/--
+Synthesized {lit}`DeltaMap` keys for a command match its AST labels in order.
+
+$$`\dfrac{\mathrm{checkCmd}(\mathrm{fp}, \mathcal{C}, F, \Gamma, c) = \mathsf{ok}\,(\Gamma', m)}{\mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(c))}\;\textsf{(CheckCmd-Labels)}`
+
+Proof. By mutual structural induction on $`c` with {lit}`checkCmds_labels`,
+invoking {name}`checkExpr_labels` on subexpressions. Every command concatenates
+its subterm maps in the exact order of {name}`CoreCpp.Bare.Cmd.labels`, with
+$`(\mathtt{delete}\ e)^\iota` prepending $`(F, \iota)`.
+-/
 theorem checkCmd_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} :
     ∀ {Γ Γ' : TyEnv} {c : Cmd} {m : DeltaMap},
     checkCmd fp ct entry Γ c = .ok (Γ', m) →
@@ -1146,6 +1374,13 @@ theorem checkCmd_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} 
       exact checkExpr_labels he
     · cases h
 
+/--
+Synthesized {lit}`DeltaMap` keys for a command list match its AST labels.
+
+$$`\dfrac{\mathrm{checkCmds}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{c}) = \mathsf{ok}\,(\Gamma', m)}{\mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(\bar{c}))}\;\textsf{(CheckCmds-Labels)}`
+
+Proof. By mutual structural induction on $`\bar{c}` with {name}`checkCmd_labels`.
+-/
 theorem checkCmds_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} :
     ∀ {Γ Γ' : TyEnv} {cs : List Cmd} {m : DeltaMap},
     checkCmds fp ct entry Γ cs = .ok (Γ', m) →
@@ -1163,6 +1398,15 @@ theorem checkCmds_labels {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
 
 end
 
+/--
+Synthesized {lit}`DeltaMap` keys across all function table entries equal
+$`\mathrm{labels}(\Phi)`.
+
+$$`\dfrac{\mathrm{checkEntries}(\mathrm{fp}, \mathcal{C}, \Phi) = \mathsf{ok}\,m}{\mathrm{map}(\pi_1, m) = \mathrm{labels}(\Phi)}\;\textsf{(CheckEntries-Labels)}`
+
+Proof. By structural induction on the list of entries, applying
+{name}`checkCmds_labels` to each entry body and concatenating.
+-/
 theorem checkEntries_labels {fp : FlatProgram} {ct : ClassTable} :
     ∀ {entries : List FunEntry} {m : DeltaMap},
     checkEntries fp ct entries = .ok m →
@@ -1182,6 +1426,21 @@ theorem checkEntries_labels {fp : FlatProgram} {ct : ClassTable} :
 
 mutual
 
+/--
+Soundness of executable expression type checking.
+
+$$`\dfrac{\mathrm{checkExpr}(\mathrm{fp}, \mathcal{C}, F, \Gamma, e) = \mathsf{ok}\,(\tau, k, m) \qquad \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\Gamma \vdash_{\Delta, F} e : \tau, k}\;\textsf{(CheckExpr-Sound)}`
+
+Proof. By mutual structural induction on $`e` with {lit}`checkExprs_sound`.
+At each expression constructor, invert the guards of
+{name}`CoreCpp.Bare.Check.checkExpr`, project the agreement hypothesis
+$`\forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r` onto each subterm
+map and onto the prepended label entry $`(F, \iota)` when present, convert
+auxiliary checks via {name}`convertsBool_sound`, {name}`compositePtr?_sound`,
+{name}`argsAcceptBool_sound`, {name}`accessibleBool_sound`,
+{name}`resolveFn_sound` and {name}`resolveMethod_sound`, and apply the matching
+constructor of {name}`CoreCpp.Bare.Static.HasType`.
+-/
 theorem checkExpr_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
     {Γ : TyEnv} : ∀ {e : Expr} {τ : Ty} {k : ValCat} {m : DeltaMap},
     checkExpr fp ct entry Γ e = .ok (τ, k, m) →
@@ -1636,6 +1895,14 @@ theorem checkExpr_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
         exact .tNewArr Γ t (t.subst entry.tSubst) iv e ke ι hdeclOk rfl hvalOk hiv
           (checkExpr_sound he Δ hΔe) hnonneg hΔι
 
+/--
+Soundness of executable expression list type checking.
+
+$$`\dfrac{\mathrm{checkExprs}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{e}) = \mathsf{ok}\,(\mathit{args}, m) \qquad \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\Gamma \vdash_{\Delta, F} \bar{e} :^* \mathit{args}}\;\textsf{(CheckExprs-Sound)}`
+
+Proof. By mutual structural induction on $`\bar{e}` with {name}`checkExpr_sound`,
+splitting the agreement hypothesis across map concatenation in the cons case.
+-/
 theorem checkExprs_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry}
     {Γ : TyEnv} : ∀ {es : List Expr} {args : List (Ty × ValCat)} {m : DeltaMap},
     checkExprs fp ct entry Γ es = .ok (args, m) →
@@ -1659,6 +1926,17 @@ end
 
 mutual
 
+/--
+Soundness of executable command type checking.
+
+$$`\dfrac{\mathrm{checkCmd}(\mathrm{fp}, \mathcal{C}, F, \Gamma, c) = \mathsf{ok}\,(\Gamma', m) \qquad \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\Gamma \vdash_{\Delta, F} c \dashv \Gamma'}\;\textsf{(CheckCmd-Sound)}`
+
+Proof. By mutual structural induction on $`c` with {lit}`checkCmds_sound`,
+applying {name}`checkExpr_sound` to subexpressions, {name}`convertsBool_sound`
+and {name}`accessibleBool_sound` to side conditions, and splitting the
+agreement hypothesis over concatenated maps and any prepended label entry on
+$`(\mathtt{delete}\ e)^\iota`.
+-/
 theorem checkCmd_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} :
     ∀ {Γ Γ' : TyEnv} {c : Cmd} {m : DeltaMap},
     checkCmd fp ct entry Γ c = .ok (Γ', m) →
@@ -1824,6 +2102,15 @@ theorem checkCmd_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} :
       exact .tDeleteArr Γ e t k (checkExpr_sound he Δ hΔ) hval
     · cases h
 
+/--
+Soundness of executable sequential command list checking.
+
+$$`\dfrac{\mathrm{checkCmds}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{c}) = \mathsf{ok}\,(\Gamma', m) \qquad \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\Gamma \vdash_{\Delta, F} \bar{c} \dashv^* \Gamma'}\;\textsf{(CheckCmds-Sound)}`
+
+Proof. By mutual structural induction on $`\bar{c}` with {name}`checkCmd_sound`,
+threading the intermediate environment $`\Gamma_1` and splitting map agreement
+across $`m_1 \mathbin{++} m_2`.
+-/
 theorem checkCmds_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} :
     ∀ {Γ Γ' : TyEnv} {cs : List Cmd} {m : DeltaMap},
     checkCmds fp ct entry Γ cs = .ok (Γ', m) →
@@ -1845,6 +2132,15 @@ theorem checkCmds_sound {fp : FlatProgram} {ct : ClassTable} {entry : FunEntry} 
 
 end
 
+/--
+Soundness of executable function table body checking.
+
+$$`\dfrac{\mathrm{checkEntries}(\mathrm{fp}, \mathcal{C}, \Phi) = \mathsf{ok}\,m \qquad \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\forall F \in \Phi,\ \exists \Gamma',\ \Gamma_F \vdash_{\Delta, F} \mathrm{body}(F) \dashv^* \Gamma'}\;\textsf{(CheckEntries-Sound)}`
+
+Proof. By structural induction on $`\Phi`. For $`F \mathbin{::} \Phi'`, split
+map agreement across $`m_1 \mathbin{++} m_2`, applying {name}`checkCmds_sound`
+when the target entry is $`F` and the induction hypothesis otherwise.
+-/
 theorem checkEntries_sound {fp : FlatProgram} {ct : ClassTable} :
     ∀ {entries : List FunEntry} {m : DeltaMap},
     checkEntries fp ct entries = .ok m →
@@ -1867,8 +2163,30 @@ theorem checkEntries_sound {fp : FlatProgram} {ct : ClassTable} :
 
 /-! ## Top-level soundness theorem -/
 
-/-- Soundness of the executable Bare Core C++ type checker with respect to
-the relational static semantics `ProgCheck`. -/
+/--
+Soundness of the executable Bare Core C++ type checker with respect to the
+relational static semantics.
+
+$$`\dfrac{\mathrm{check}(P) = \mathsf{ok}\,\Delta}{\vdash P \Rightarrow \Delta}\;\textsf{(Check-Sound)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.check`. Success yields specialization
+set $`I = \mathrm{Inst}(P)`, well formedness
+$`\mathrm{checkWellFormed}(P, I, \mathcal{C}, \Phi) = \mathsf{ok}\,()`, body map
+$`\mathrm{checkEntries}(\mathrm{fp}, \mathcal{C}, \Phi) = \mathsf{ok}\,m`,
+consistency $`\mathrm{isConsistent}(m) = \mathsf{true}`, entry
+$`\Phi(\mathtt{main}()) = F_m` with $`\mathrm{ret}(F_m) = \mathsf{int}`, and
+$`\Delta = \mathrm{toDelta}(m)`.
+
+* {name}`checkWellFormed_sound` establishes $`\mathrm{wf}(P, I, \mathcal{C}, \Phi)`.
+* {name}`DeltaMap.isConsistent_sound` gives agreement of $`\mathrm{toDelta}(m)`
+  on every pair in $`m`, so {name}`checkEntries_sound` derives
+  $`\Gamma_F \vdash_{\Delta, F} \mathrm{body}(F) \dashv^* \Gamma'` for every
+  $`F \in \Phi`.
+* {name}`DeltaMap.toDelta_isSome_iff` combined with {name}`checkEntries_labels`
+  establishes $`\mathrm{dom}(\Delta) = \mathrm{labels}(\Phi)`.
+
+Rule {lit}`Prog` concludes $`\vdash P \Rightarrow \Delta`.
+-/
 theorem check_sound {p : Program} {Δ : Delta} :
     Check.check p = .ok Δ → Static.ProgCheck p Δ := by
   intro h

@@ -15,5 +15,12 @@ import CoreCpp.Bare.StaticDeterminism
 import CoreCpp.Bare.Check
 import CoreCpp.Bare.CheckSound
 import CoreCpp.Bare.CheckComplete
+import CoreCpp.Bare.CheckCorrect
 import CoreCpp.Bare.Pretty
 import CoreCpp.Transform
+import CoreCpp.Static
+import CoreCpp.StaticDeterminism
+import CoreCpp.Check
+import CoreCpp.CheckSound
+import CoreCpp.CheckComplete
+import CoreCpp.CheckCorrect

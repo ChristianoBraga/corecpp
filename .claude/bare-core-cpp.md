@@ -479,6 +479,52 @@ The judgments are functional in τ, k and Γ′, and each viable set that a rule
 accepts has one element. Built-in operators and operator members have disjoint
 operand types. So at most one Δ satisfies ⊢ P ⇒ Δ.
 
+### Static correctness diagram
+
+Every arrow connecting surface Core C++ (`CoreCpp.Check.check`,
+`CoreCpp.Static.ProgCheck`) and Bare Core C++ (`CoreCpp.Bare.Check.check`,
+`CoreCpp.Bare.Static.ProgCheck`) is formalized explicitly in
+`CoreCpp/CheckCorrect.lean` and `CoreCpp/Bare/CheckCorrect.lean`.
+
+```text
+                           CoreCpp.Program (P)
+                      /                           \
+    Transform.transform                             Transform.transform
+    (check_eq_transform_bind)                       (progCheck_iff_transform)
+            |                                               |
+            v                                               v
+      Bare.Program (P')                               Bare.Program (P')
+            |                                               |
+     Bare.Check.check                              Bare.Static.ProgCheck
+            |                                               |
+            v                                               v
+         .ok Δ  <==== Bare.CheckCorrect.complete =====  ⊢_B P' ⇒ Δ
+         .ok Δ  ===== Bare.CheckCorrect.sound =======>  ⊢_B P' ⇒ Δ
+            |                                               |
+      (lift by Transform)                             (rule Core-Prog)
+            |                                               |
+            v                                               v
+         .ok Δ  <========= check_complete ============   ⊢ P ⇒ Δ
+         .ok Δ  ========== check_sound ==============>   ⊢ P ⇒ Δ
+                <========= check_iff_progCheck ======>
+                                    |
+                          progCheck_det
+                   (⊢ P ⇒ Δ₁ ∧ ⊢ P ⇒ Δ₂ ⇒ Δ₁ = Δ₂)
+```
+
+| Arrow | Lean theorem | Module |
+|---|---|---|
+| Left decomposition | `check_eq_transform_bind` | `CoreCpp/CheckCorrect.lean` |
+| Right decomposition | `progCheck_iff_transform` | `CoreCpp/CheckCorrect.lean` |
+| Bare soundness | `CoreCpp.Bare.CheckCorrect.sound` (`Bare.CheckSound.check_sound`) | `CoreCpp/Bare/CheckCorrect.lean` |
+| Bare completeness | `CoreCpp.Bare.CheckCorrect.complete` (`Bare.CheckComplete.check_complete`) | `CoreCpp/Bare/CheckCorrect.lean` |
+| Bare determinism | `CoreCpp.Bare.CheckCorrect.det` (`Bare.StaticDeterminism.progCheck_det`) | `CoreCpp/Bare/CheckCorrect.lean` |
+| Bare equivalence | `CoreCpp.Bare.CheckCorrect.check_iff_progCheck` | `CoreCpp/Bare/CheckCorrect.lean` |
+| Core soundness | `CoreCpp.CheckCorrect.sound` (`CoreCpp.CheckSound.check_sound`) | `CoreCpp/CheckCorrect.lean` |
+| Core completeness | `CoreCpp.CheckCorrect.complete` (`CoreCpp.CheckComplete.check_complete`) | `CoreCpp/CheckCorrect.lean` |
+| Core determinism | `CoreCpp.CheckCorrect.det` (`CoreCpp.StaticDeterminism.progCheck_det`) | `CoreCpp/CheckCorrect.lean` |
+| Core equivalence | `CoreCpp.CheckCorrect.check_iff_progCheck`, `check_isOk_iff`, `check_error_iff` | `CoreCpp/CheckCorrect.lean` |
+
 ## The static semantic object Δ
 
 Δ maps the pairs (F, ι) to resolutions. A resolution is a signature, a class

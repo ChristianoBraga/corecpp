@@ -1,11 +1,23 @@
 import CoreCpp.Bare.Check
 
-/-!
-# Completeness of the Bare Core C++ executable type checker
+set_option doc.verso true
 
-Proves that every program accepted by the relational static semantics
-`CoreCpp.Bare.Static.ProgCheck` is accepted by the executable checker
-`CoreCpp.Bare.Check.check`, producing a resolution map extensionally equal to `Δ`.
+/-!
+# Completeness of the executable Bare Core C++ type checker
+
+Proves that every Bare Core C++ program $`P` accepted by the relational static
+semantics $`\vdash P \Rightarrow \Delta` ({name}`CoreCpp.Bare.Static.ProgCheck`)
+is accepted by {name}`CoreCpp.Bare.Check.check`, producing a static resolution
+map extensionally equal to $`\Delta`.
+
+## Properties
+
+* Completeness and soundness of decidable conversion, parameter acceptance, access control and well formedness predicates.
+* Chain antisymmetry and completeness of composite pointer computation ({lit}`chain_antisymm`, {lit}`compositePtr?_complete`).
+* Completeness of function and method overload resolution ({lit}`resolveFn_complete`, {lit}`resolveMethod_complete`).
+* Completeness of declaration well formedness checking ({lit}`checkWellFormed_complete`).
+* Completeness of expression, command, entry and program checking ({lit}`checkExpr_complete`, {lit}`checkCmd_complete`, {lit}`checkEntries_complete`, {lit}`check_complete`).
+* Agreement and consistency of synthesized {lit}`DeltaMap` lookups ({lit}`DeltaMap.toDelta_eq_of_mem`, {lit}`DeltaMap.toDelta_eq_none_of_not_mem`, {lit}`DeltaMap.isConsistent_of_agree`).
 -/
 
 namespace CoreCpp.Bare.CheckComplete
@@ -14,7 +26,7 @@ open CoreCpp.Bare
 open CoreCpp.Bare.Static
 open CoreCpp.Bare.Check
 
-/-! ## Local simplification helpers for `Except` monadic `do`-blocks -/
+/-! ## Local simplification helpers for {name}`Except` monadic {lit}`do` blocks -/
 
 @[local simp] private theorem except_bind_ok {ε α β : Type} (a : α) (f : α → Except ε β) :
     Bind.bind (Except.ok a : Except ε α) f = f a := rfl
@@ -56,6 +68,16 @@ private theorem eq_of_mem_of_map_nodup {f : α → β} {xs : List α} (hnd : (xs
 
 /-! ## Completeness (and soundness where needed) of decidable helper checks -/
 
+/--
+Completeness of the decidable duplicate free list test.
+
+$$`\dfrac{\mathrm{Nodup}(\mathit{xs})}{\mathrm{nodupBool}(\mathit{xs}) = \mathsf{true}}\;\textsf{(Nodup-Complete)}`
+
+Proof. By induction on $`\mathit{xs}`. The empty list holds by reflexivity. For
+$`x \mathbin{::} \mathit{xs}`, $`x \notin \mathit{xs}` implies
+$`\mathrm{contains}(\mathit{xs}, x) = \mathsf{false}`, and the induction
+hypothesis gives $`\mathrm{nodupBool}(\mathit{xs}) = \mathsf{true}`.
+-/
 theorem nodupBool_complete [BEq α] [LawfulBEq α] {xs : List α} :
     xs.Nodup → nodupBool xs = true := by
   induction xs with
@@ -69,12 +91,28 @@ theorem nodupBool_complete [BEq α] [LawfulBEq α] {xs : List α} :
     | false => rfl
     | true => exact absurd (List.contains_iff_mem.mp hc) h.1
 
+/--
+Completeness of the decidable access control predicate.
+
+$$`\dfrac{\mathrm{accessible}(C?, S, a)}{\mathrm{accessibleBool}(C?, S, a) = \mathsf{true}}\;\textsf{(Accessible-Complete)}`
+
+Proof. Reflect propositional disjunction $`a = \mathsf{public} \lor C? = \mathsf{some}\,S`
+directly into Boolean disjunction.
+-/
 theorem accessibleBool_complete {curCls : Option ClassKey} {owner : ClassKey} {vis : Vis} :
     Accessible curCls owner vis → accessibleBool curCls owner vis = true := by
   intro h
   simp only [accessibleBool, Bool.or_eq_true, beq_iff_eq]
   exact h
 
+/--
+Completeness of the decidable parameter type validity check.
+
+$$`\dfrac{\mathrm{validParamTy}(\mathcal{C}, \upsilon)}{\mathrm{validParamTyBool}(\mathcal{C}, \upsilon) = \mathsf{true}}\;\textsf{(ValidParamTy-Complete)}`
+
+Proof. Split on whether $`\upsilon` is a reference type; each branch matches
+the Boolean definition directly.
+-/
 theorem validParamTyBool_complete {ct : ClassTable} {p : ParamTy} :
     validParamTy ct p → validParamTyBool ct p = true := by
   intro h
@@ -82,6 +120,15 @@ theorem validParamTyBool_complete {ct : ClassTable} {p : ParamTy} :
   unfold validParamTyBool
   cases hbr : p.byRef <;> simp [hbr] at h ⊢ <;> exact h
 
+/--
+Completeness of the decidable method return type validity check.
+
+$$`\dfrac{\mathrm{validMethodRet}(\mathcal{C}, \upsilon)}{\mathrm{validMethodRetBool}(\mathcal{C}, \upsilon) = \mathsf{true}}\;\textsf{(ValidMethodRet-Complete)}`
+
+Proof. Split on whether $`\upsilon` is by reference, reflecting
+$`\tau = \mathsf{void} \lor \mathrm{validValueTy}(\tau)` into Boolean
+disjunction in the value case.
+-/
 theorem validMethodRetBool_complete {ct : ClassTable} {u : ParamTy} :
     validMethodRet ct u → validMethodRetBool ct u = true := by
   intro h
@@ -93,6 +140,14 @@ theorem validMethodRetBool_complete {ct : ClassTable} {u : ParamTy} :
     simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, beq_iff_eq]
     simpa [hbr] using h
 
+/--
+Completeness of the decidable global function return type validity check.
+
+$$`\dfrac{\mathrm{validFnRet}(\mathcal{C}, \tau)}{\mathrm{validFnRetBool}(\mathcal{C}, \tau) = \mathsf{true}}\;\textsf{(ValidFnRet-Complete)}`
+
+Proof. Reflect $`\tau = \mathsf{void} \lor \mathrm{validValueTy}(\tau)` into
+Boolean disjunction.
+-/
 theorem validFnRetBool_complete {ct : ClassTable} {τ : Ty} :
     validFnRet ct τ → validFnRetBool ct τ = true := by
   intro h
@@ -101,6 +156,15 @@ theorem validFnRetBool_complete {ct : ClassTable} {τ : Ty} :
   simp only [Bool.or_eq_true, beq_iff_eq]
   exact h
 
+/--
+Completeness of the constructor and destructor name matching check.
+
+$$`\dfrac{\mathrm{ctorDtorNamesMatch}(C, \bar{\mu})}{\mathrm{ctorDtorNamesMatchBool}(C, \bar{\mu}) = \mathsf{true}}\;\textsf{(CtorDtorNames-Complete)}`
+
+Proof. Show the predicate holds for every member $`\mu \in \bar{\mu}` by case
+analysis on $`\mu`; fields and methods return {lit}`true`, while constructors
+and destructors match $`C` by hypothesis.
+-/
 theorem ctorDtorNamesMatchBool_complete {clsName : String} {ms : List Member} :
     ctorDtorNamesMatch clsName ms → ctorDtorNamesMatchBool clsName ms = true := by
   intro h
@@ -114,6 +178,16 @@ theorem ctorDtorNamesMatchBool_complete {clsName : String} {ms : List Member} :
   | ctor vis n ps b => simp [hc vis n ps b rfl]
   | dtor vis isV n b => simp [hd vis isV n b rfl]
 
+/--
+Completeness of the decidable implicit conversion check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2}{\mathrm{convertsBool}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{true}}\;\textsf{(Converts-Complete)}`
+
+Proof. By case analysis on the derivation of
+$`\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2` ({lit}`Conv-Refl`,
+{lit}`Conv-Null`, {lit}`Conv-Derived`), checking each corresponding branch of
+{name}`CoreCpp.Bare.Check.convertsBool`.
+-/
 theorem convertsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ : Ty} (h : Converts ct pos curCls τ₁ τ₂) :
     convertsBool ct pos curCls τ₁ τ₂ = true := by
@@ -135,6 +209,15 @@ theorem convertsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option
     cases D; cases B
     simp [convertsBool, ClassKey.toTy, hcomp, hmem]
 
+/--
+Soundness of the decidable implicit conversion check (used for overload filter
+uniqueness).
+
+$$`\dfrac{\mathrm{convertsBool}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{true}}{\mathrm{pos}, C? \vdash \tau_1 \leadsto \tau_2}\;\textsf{(Converts-Sound)}`
+
+Proof. By case analysis on $`\tau_1` and $`\tau_2`, matching each succeeding
+Boolean branch to {lit}`Conv-Null`, {lit}`Conv-Refl` or {lit}`Conv-Derived`.
+-/
 theorem convertsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {τ₁ τ₂ : Ty} (h : convertsBool ct pos curCls τ₁ τ₂ = true) :
     Converts ct pos curCls τ₁ τ₂ := by
@@ -171,6 +254,14 @@ theorem convertsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option Cl
     rcases h with ⟨rfl, hv⟩
     exact .refl _ hv
 
+/--
+Completeness of the decidable single argument acceptance check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash (\tau, k) \lhd \upsilon}{\mathrm{argAcceptsBool}(\mathcal{C}, \mathrm{pos}, C?, \upsilon, \tau, k) = \mathsf{true}}\;\textsf{(ArgAccepts-Complete)}`
+
+Proof. By case analysis on {lit}`Arg-Val` (using {name}`convertsBool_complete`)
+and {lit}`Arg-Ref`.
+-/
 theorem argAcceptsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {u : ParamTy} {τ : Ty} {k : ValCat} (h : ArgAccepts ct pos curCls u τ k) :
     argAcceptsBool ct pos curCls u τ k = true := by
@@ -180,6 +271,14 @@ theorem argAcceptsBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Opti
   | .byRef τ hv =>
     simp [argAcceptsBool, hv]
 
+/--
+Soundness of the decidable single argument acceptance check.
+
+$$`\dfrac{\mathrm{argAcceptsBool}(\mathcal{C}, \mathrm{pos}, C?, \upsilon, \tau, k) = \mathsf{true}}{\mathrm{pos}, C? \vdash (\tau, k) \lhd \upsilon}\;\textsf{(ArgAccepts-Sound)}`
+
+Proof. Split on whether $`\upsilon` is by reference, applying
+{name}`convertsBool_sound` in the value case.
+-/
 theorem argAcceptsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {u : ParamTy} {τ : Ty} {k : ValCat} (h : argAcceptsBool ct pos curCls u τ k = true) :
     ArgAccepts ct pos curCls u τ k := by
@@ -194,6 +293,14 @@ theorem argAcceptsBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option 
       simp only [argAcceptsBool, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h
       exact .byVal uty τ k h.1 (convertsBool_sound h.2)
 
+/--
+Completeness of the decidable argument list acceptance check.
+
+$$`\dfrac{\mathrm{pos}, C? \vdash (\bar{\tau}, \bar{k}) \lhd^* \bar{\upsilon}}{\mathrm{argsAcceptBool}(\mathcal{C}, \mathrm{pos}, C?, \bar{\upsilon}, (\bar{\tau}, \bar{k})) = \mathsf{true}}\;\textsf{(ArgsAccept-Complete)}`
+
+Proof. By induction on the derivation of {name}`CoreCpp.Bare.Static.ArgsAccept`,
+using {name}`argAcceptsBool_complete` on each pair.
+-/
 theorem argsAcceptBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {ps : List ParamTy} {args : List (Ty × ValCat)} (h : ArgsAccept ct pos curCls ps args) :
     argsAcceptBool ct pos curCls ps args = true := by
@@ -202,6 +309,14 @@ theorem argsAcceptBool_complete {ct : ClassTable} {pos : DeclPos} {curCls : Opti
   | cons p ps τ k rest ha _ ih =>
     simp [argsAcceptBool, argAcceptsBool_complete ha, ih]
 
+/--
+Soundness of the decidable argument list acceptance check.
+
+$$`\dfrac{\mathrm{argsAcceptBool}(\mathcal{C}, \mathrm{pos}, C?, \bar{\upsilon}, (\bar{\tau}, \bar{k})) = \mathsf{true}}{\mathrm{pos}, C? \vdash (\bar{\tau}, \bar{k}) \lhd^* \bar{\upsilon}}\;\textsf{(ArgsAccept-Sound)}`
+
+Proof. By induction on the parameter list generalizing the argument list,
+applying {name}`argAcceptsBool_sound` at each element.
+-/
 theorem argsAcceptBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {ps : List ParamTy} {args : List (Ty × ValCat)}
     (h : argsAcceptBool ct pos curCls ps args = true) :
@@ -219,7 +334,7 @@ theorem argsAcceptBool_sound {ct : ClassTable} {pos : DeclPos} {curCls : Option 
       simp only [argsAcceptBool, Bool.and_eq_true] at h
       exact .cons p ps τ k rest (argAcceptsBool_sound h.1) (ih h.2)
 
-/-! ## Chain acyclicity, antisymmetry, and `compositePtr?_complete` -/
+/-! ## Chain acyclicity, antisymmetry and {lit}`compositePtr?_complete` -/
 
 private theorem chainAux_eq_of_go_true {ct : ClassTable} {fuel : Nat} {seen : List ClassKey}
     {c : ClassKey} (hgo : ClassTable.chainAcyclic.go ct fuel seen c = true) :
@@ -308,6 +423,15 @@ private theorem chain_length_lt {ct : ClassTable}
   rw [heqB]
   exact hlen
 
+/--
+Antisymmetry of inheritance chains via strict chain length decrease.
+
+$$`\dfrac{\forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad B \in \mathrm{chain}(D) \qquad D \in \mathrm{chain}(B)}{B = D}\;\textsf{(Chain-Antisymm)}`
+
+Proof. If $`B \neq D`, then acyclicity implies both
+$`|\mathrm{chain}(B)| < |\mathrm{chain}(D)|` and
+$`|\mathrm{chain}(D)| < |\mathrm{chain}(B)|`, a contradiction.
+-/
 theorem chain_antisymm {ct : ClassTable}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     {B D : ClassKey} (hBD : B ∈ ct.chain D) (hDB : D ∈ ct.chain B) : B = D := by
@@ -318,6 +442,18 @@ theorem chain_antisymm {ct : ClassTable}
     have h2 := chain_length_lt hAcyc hDB (Ne.symm h)
     omega
 
+/--
+Completeness of the composite pointer type computation under chain acyclicity.
+
+$$`\dfrac{\forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{pos}, C? \vdash \tau_1 \sqcup \tau_2 = \tau_c}{\mathrm{compositePtr?}(\mathcal{C}, \mathrm{pos}, C?, \tau_1, \tau_2) = \mathsf{some}\,\tau_c}\;\textsf{(CompositePtr-Complete)}`
+
+Proof. By case analysis on {name}`CoreCpp.Bare.Static.CompositePtr`. The cases
+{lit}`Comp-Eq`, {lit}`Comp-Null-L` and {lit}`Comp-Null-R` hit their branch
+directly. In {lit}`Comp-Derived-L` and {lit}`Comp-Derived-R`, if an earlier
+branch fires (equality or the opposite inheritance direction), equality or
+{name}`chain_antisymm` equates $`B` and $`D`, so the returned pointer type
+still equals $`\tau_c`.
+-/
 theorem compositePtr?_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     {τ₁ τ₂ τc : Ty} (h : CompositePtr ct pos curCls τ₁ τ₂ τc) :
@@ -367,6 +503,20 @@ theorem compositePtr?_complete {ct : ClassTable} {pos : DeclPos} {curCls : Optio
 
 /-! ## Completeness of overload resolution -/
 
+/--
+Completeness of global function overload resolution.
+
+$$`\dfrac{\mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{viableFn}(F, f, \mathit{args}) = (\bar{\upsilon}, \tau)}{\mathrm{resolveFn}(\mathrm{fp}, \mathcal{C}, \mathrm{pos}, C?, f, \mathit{args}) = \mathsf{ok}\,(\bar{\upsilon}, \tau)}\;\textsf{(ResolveFn-Complete)}`
+
+Proof. From $`\mathrm{viableFn}`, $`f \neq \mathtt{main}` and some global
+declaration $`d_0` satisfies the filter predicate (by
+{name}`argsAcceptBool_complete`), so the filtered candidate list is non empty
+$`d \mathbin{::} \mathit{rest}`. By {name}`argsAcceptBool_sound` and uniqueness
+of the viable signature, every element of $`d \mathbin{::} \mathit{rest}` has
+parameter list $`\bar{\upsilon}`. By forward declaration return type agreement,
+$`d` also has return type $`\tau`, so {name}`CoreCpp.Bare.Check.resolveFn`
+returns $`\mathsf{ok}\,(\bar{\upsilon}, \tau)`.
+-/
 theorem resolveFn_complete {fp : FlatProgram} {ct : ClassTable} {pos : DeclPos}
     {curCls : Option ClassKey} {f : String} {args : List (Ty × ValCat)}
     {ps : List ParamTy} {ret : Ty}
@@ -472,6 +622,19 @@ private theorem opLookup_methods_nodup {ct : ClassTable}
       rw [← hms]
       exact filter_method_paramTys_nodup (hMethodsNodup ci (List.mem_of_find?_eq_some hlk))
 
+/--
+Completeness of method overload resolution within a class with unique method
+signatures.
+
+$$`\dfrac{\mathrm{Nodup}(\mathrm{map}(\mathrm{paramTys}, \mathit{ms})) \qquad \mathrm{viableMethod}(F, \mathit{ms}, \mathit{args}) = \mathit{md}}{\mathrm{resolveMethod}(\mathcal{C}, \mathrm{pos}, C?, S, \ell, \mathit{ms}, \mathit{args}) = \mathsf{ok}\,\mathit{md}}\;\textsf{(ResolveMethod-Complete)}`
+
+Proof. Because $`\mathit{md} \in \mathit{ms}` is viable, it passes the filter
+by {name}`argsAcceptBool_complete`, making the viable list non empty
+$`\mathit{md}_0 \mathbin{::} \mathit{rest}`. Every element of the viable list
+shares parameter list $`\mathrm{paramTys}(\mathit{md})` by
+{name}`argsAcceptBool_sound` and uniqueness. Duplicate free parameter lists on
+$`\mathit{ms}` then force $`\mathit{md}_0 = \mathit{md}`.
+-/
 theorem resolveMethod_complete {ct : ClassTable} {pos : DeclPos} {curCls : Option ClassKey}
     {owner : ClassKey} {label : String} {ms : List MethodInfo}
     {args : List (Ty × ValCat)} {md : MethodInfo}
@@ -501,7 +664,7 @@ theorem resolveMethod_complete {ct : ClassTable} {pos : DeclPos} {curCls : Optio
       simp [hViablePs m hmIn]
     simp only [hmd'Eq, hAll, ↓reduceIte]
 
-/-! ## Completeness of `checkWellFormed` -/
+/-! ## Completeness of {name}`CoreCpp.Bare.Check.checkWellFormed` -/
 
 private theorem checkMethod_complete {ct : ClassTable} {ci : ClassInfo} {m : MethodInfo}
     (h : (m.params.map (·.name)).Nodup ∧
@@ -730,6 +893,18 @@ private theorem checkClassInfoList_complete {ct : ClassTable} {cis : List ClassI
     simp only [checkClassInfoList, checkClassInfo_complete (h ci List.mem_cons_self), except_bind_ok]
     exact ih fun ci' hci' => h ci' (List.mem_cons_of_mem _ hci')
 
+/--
+Completeness of declaration well formedness checking.
+
+$$`\dfrac{\mathrm{wf}(P, I, \mathcal{C}, \Phi)}{\mathrm{checkWellFormed}(P, I, \mathcal{C}, \Phi) = \mathsf{ok}\,()}\;\textsf{(WellFormed-Complete)}`
+
+Proof. Unfold {name}`CoreCpp.Bare.Check.checkWellFormed`. Each of the thirteen
+propositional fields of {name}`CoreCpp.Bare.Static.WellFormed` reflects into
+$`\mathsf{true}` on its corresponding Boolean guard via
+{name}`nodupBool_complete`, {name}`validFnRetBool_complete`,
+{name}`validParamTyBool_complete`, {name}`ctorDtorNamesMatchBool_complete` and
+completeness of per class checking, causing every error guard to be skipped.
+-/
 theorem checkWellFormed_complete {p : Program} {insts : List ClassKey}
     {ct : ClassTable} {φ : FunTable}
     (hwf : WellFormed p insts ct φ) :
@@ -858,6 +1033,23 @@ theorem checkWellFormed_complete {p : Program} {insts : List ClassKey}
 
 mutual
 
+/--
+Completeness of executable expression checking, preserving AST labels and
+agreement with $`\Delta`.
+
+$$`\dfrac{\begin{array}{c} \forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{methodsNodup}(\mathcal{C}) \\ \Gamma \vdash_{\Delta, F} e : \tau, k \end{array}}{\exists m,\ \mathrm{checkExpr}(\mathrm{fp}, \mathcal{C}, F, \Gamma, e) = \mathsf{ok}\,(\tau, k, m) \land \mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(e)) \land \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}\;\textsf{(CheckExpr-Complete)}`
+
+Proof. By mutual structural induction on the derivation of
+$`\Gamma \vdash_{\Delta, F} e : \tau, k` with {lit}`checkExprs_complete`. At
+each rule of {name}`CoreCpp.Bare.Static.HasType`, apply the induction
+hypotheses to subexpressions, reflect auxiliary premises using
+{name}`convertsBool_complete`, {name}`compositePtr?_complete`,
+{name}`argsAcceptBool_complete`, {name}`accessibleBool_complete`,
+{name}`resolveFn_complete` and {name}`resolveMethod_complete`, and verify that
+the emitted {lit}`DeltaMap` has keys $`\mathrm{map}((F, \cdot), \mathrm{labels}(e))`
+and agrees with $`\Delta` at every entry (including the root label $`(F, \iota)`
+from the rule's resolution premise).
+-/
 theorem checkExpr_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {entry : FunEntry}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     (hFwdAgree : ∀ f₁ ∈ fp.fns, ∀ f₂ ∈ fp.fns,
@@ -1152,6 +1344,14 @@ theorem checkExpr_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {en
       · exact hΔ
       · exact hag x hx'
 
+/--
+Completeness of executable expression list checking.
+
+$$`\dfrac{\begin{array}{c} \forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{methodsNodup}(\mathcal{C}) \\ \Gamma \vdash_{\Delta, F} \bar{e} :^* \mathit{args} \end{array}}{\exists m,\ \mathrm{checkExprs}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{e}) = \mathsf{ok}\,(\mathit{args}, m) \land \mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(\bar{e})) \land \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}\;\textsf{(CheckExprs-Complete)}`
+
+Proof. By mutual induction on {name}`CoreCpp.Bare.Static.ExprsType` with
+{name}`checkExpr_complete`, concatenating head and tail maps in the cons case.
+-/
 theorem checkExprs_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {entry : FunEntry}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     (hFwdAgree : ∀ f₁ ∈ fp.fns, ∀ f₂ ∈ fp.fns,
@@ -1181,6 +1381,17 @@ end
 
 mutual
 
+/--
+Completeness of executable command checking, preserving AST labels and
+agreement with $`\Delta`.
+
+$$`\dfrac{\begin{array}{c} \forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{methodsNodup}(\mathcal{C}) \\ \Gamma \vdash_{\Delta, F} c \dashv \Gamma' \end{array}}{\exists m,\ \mathrm{checkCmd}(\mathrm{fp}, \mathcal{C}, F, \Gamma, c) = \mathsf{ok}\,(\Gamma', m) \land \mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(c)) \land \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}\;\textsf{(CheckCmd-Complete)}`
+
+Proof. By mutual structural induction on {name}`CoreCpp.Bare.Static.CmdCheck`
+with {lit}`checkCmds_complete`, invoking {name}`checkExpr_complete` on
+subexpressions and reflecting conversion and access control premises via
+{name}`convertsBool_complete` and {name}`accessibleBool_complete`.
+-/
 theorem checkCmd_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {entry : FunEntry}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     (hFwdAgree : ∀ f₁ ∈ fp.fns, ∀ f₂ ∈ fp.fns,
@@ -1267,6 +1478,15 @@ theorem checkCmd_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {ent
     obtain ⟨m, hchk, hlbl, hag⟩ := checkExpr_complete hAcyc hFwdAgree hMethodsNodup he
     exact ⟨m, by simp [checkCmd, hchk, hv], hlbl, hag⟩
 
+/--
+Completeness of executable sequential command list checking.
+
+$$`\dfrac{\begin{array}{c} \forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{methodsNodup}(\mathcal{C}) \\ \Gamma \vdash_{\Delta, F} \bar{c} \dashv^* \Gamma' \end{array}}{\exists m,\ \mathrm{checkCmds}(\mathrm{fp}, \mathcal{C}, F, \Gamma, \bar{c}) = \mathsf{ok}\,(\Gamma', m) \land \mathrm{map}(\pi_1, m) = \mathrm{map}((F, \cdot), \mathrm{labels}(\bar{c})) \land \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}\;\textsf{(CheckCmds-Complete)}`
+
+Proof. By mutual induction on {name}`CoreCpp.Bare.Static.CmdsCheck` with
+{name}`checkCmd_complete`, threading the intermediate environment and
+concatenating synthesized maps.
+-/
 theorem checkCmds_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {entry : FunEntry}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     (hFwdAgree : ∀ f₁ ∈ fp.fns, ∀ f₂ ∈ fp.fns,
@@ -1292,6 +1512,14 @@ theorem checkCmds_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta} {en
 
 end
 
+/--
+Completeness of executable function table body checking.
+
+$$`\dfrac{\begin{array}{c} \forall C \in \mathcal{C},\ \mathrm{chainAcyclic}(C) \qquad \mathrm{fwdAgree}(\mathrm{fp}) \qquad \mathrm{methodsNodup}(\mathcal{C}) \\ \forall F \in \Phi,\ \exists \Gamma',\ \Gamma_F \vdash_{\Delta, F} \mathrm{body}(F) \dashv^* \Gamma' \end{array}}{\exists m,\ \mathrm{checkEntries}(\mathrm{fp}, \mathcal{C}, \Phi) = \mathsf{ok}\,m \land \mathrm{map}(\pi_1, m) = \mathrm{labels}(\Phi) \land \forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}\;\textsf{(CheckEntries-Complete)}`
+
+Proof. By induction on the entry list $`\Phi`, applying
+{name}`checkCmds_complete` to each body and concatenating the resulting maps.
+-/
 theorem checkEntries_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta}
     (hAcyc : ∀ ci ∈ ct, ct.chainAcyclic ci.key = true)
     (hFwdAgree : ∀ f₁ ∈ fp.fns, ∀ f₂ ∈ fp.fns,
@@ -1317,8 +1545,18 @@ theorem checkEntries_complete {fp : FlatProgram} {ct : ClassTable} {Δ : Delta}
     · exact hag₁ x hx₁
     · exact hag₂ x hx₂
 
-/-! ## Consistency and agreement of `DeltaMap` -/
+/-! ## Consistency and agreement of {name}`DeltaMap` -/
 
+/--
+Agreement of {name}`CoreCpp.Bare.Check.DeltaMap.toDelta` with $`\Delta` on
+keys present in $`m`.
+
+$$`\dfrac{\forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r \qquad k \in \mathrm{map}(\pi_1, m)}{\mathrm{toDelta}(m)(k) = \Delta(k)}\;\textsf{(DeltaMap-Agree-Mem)}`
+
+Proof. Because $`k \in \mathrm{map}(\pi_1, m)`, {lit}`find?` locates an entry
+$`(k, r) \in m`. By agreement, $`\Delta(k) = \mathsf{some}\,r`, which equals
+$`\mathrm{toDelta}(m)(k)`.
+-/
 theorem DeltaMap.toDelta_eq_of_mem {m : DeltaMap} {Δ : Delta}
     (hAgree : ∀ x ∈ m, Δ x.1 = some x.2) {k : Sig × Label} (hk : k ∈ m.map Prod.fst) :
     m.toDelta k = Δ k := by
@@ -1337,6 +1575,15 @@ theorem DeltaMap.toDelta_eq_of_mem {m : DeltaMap} {Δ : Delta}
     rw [hyFst] at hΔy
     simp [hΔy]
 
+/--
+Outside the keys of $`m`, {name}`CoreCpp.Bare.Check.DeltaMap.toDelta` returns
+{name}`none`.
+
+$$`\dfrac{k \notin \mathrm{map}(\pi_1, m)}{\mathrm{toDelta}(m)(k) = \mathsf{none}}\;\textsf{(DeltaMap-NotMem-None)}`
+
+Proof. No entry of $`m` has first projection $`k`, so {lit}`find?` returns
+{name}`none`.
+-/
 theorem DeltaMap.toDelta_eq_none_of_not_mem {m : DeltaMap}
     {k : Sig × Label} (hk : k ∉ m.map Prod.fst) :
     m.toDelta k = none := by
@@ -1348,6 +1595,15 @@ theorem DeltaMap.toDelta_eq_none_of_not_mem {m : DeltaMap}
     exact hk (List.mem_map.mpr ⟨x, hx, beq_iff_eq.mp hbeq⟩)
   simp [hf]
 
+/--
+Any {lit}`DeltaMap` agreeing with a functional $`\Delta` is self consistent.
+
+$$`\dfrac{\forall (key, r) \in m,\ \Delta(key) = \mathsf{some}\,r}{\mathrm{isConsistent}(m) = \mathsf{true}}\;\textsf{(DeltaMap-Consistent-Complete)}`
+
+Proof. For every $`(k, r) \in m`, we have $`k \in \mathrm{map}(\pi_1, m)`, so
+{name}`DeltaMap.toDelta_eq_of_mem` yields
+$`\mathrm{toDelta}(m)(k) = \Delta(k) = \mathsf{some}\,r`.
+-/
 theorem DeltaMap.isConsistent_of_agree {m : DeltaMap} {Δ : Delta}
     (hAgree : ∀ x ∈ m, Δ x.1 = some x.2) :
     m.isConsistent = true := by
@@ -1360,6 +1616,31 @@ theorem DeltaMap.isConsistent_of_agree {m : DeltaMap} {Δ : Delta}
 
 /-! ## Top-level completeness theorem -/
 
+/--
+Completeness of the executable Bare Core C++ type checker with respect to the
+relational static semantics.
+
+$$`\dfrac{\vdash P \Rightarrow \Delta}{\exists \Delta',\ \mathrm{check}(P) = \mathsf{ok}\,\Delta' \land \forall k,\ \Delta'(k) = \Delta(k)}\;\textsf{(Check-Complete)}`
+
+Proof. Invert $`\vdash P \Rightarrow \Delta` by {lit}`Prog` to obtain
+$`\mathrm{Inst}(P) = I`, well formedness $`\mathrm{wf}(P, I, \mathcal{C}, \Phi)`,
+body derivations for all $`F \in \Phi`, domain equality
+$`\mathrm{dom}(\Delta) = \mathrm{labels}(\Phi)` and $`\mathrm{ret}(\mathtt{main}()) = \mathsf{int}`.
+
+* {name}`checkWellFormed_complete` yields
+  $`\mathrm{checkWellFormed}(P, I, \mathcal{C}, \Phi) = \mathsf{ok}\,()`.
+* Extracting acyclicity, forward declaration agreement and method signature
+  uniqueness from $`\mathrm{wf}`, {name}`checkEntries_complete` yields a map
+  $`m` with $`\mathrm{checkEntries}(\mathrm{fp}, \mathcal{C}, \Phi) = \mathsf{ok}\,m`,
+  keys $`\mathrm{labels}(\Phi)` and pointwise agreement with $`\Delta`.
+* {name}`DeltaMap.isConsistent_of_agree` gives
+  $`\mathrm{isConsistent}(m) = \mathsf{true}`, so
+  $`\mathrm{check}(P) = \mathsf{ok}\,\mathrm{toDelta}(m)`.
+* For any key $`k`, {name}`DeltaMap.toDelta_eq_of_mem` equates
+  $`\mathrm{toDelta}(m)(k)` with $`\Delta(k)` when $`k \in \mathrm{labels}(\Phi)`;
+  otherwise {name}`DeltaMap.toDelta_eq_none_of_not_mem` and the domain premise
+  force both sides to equal {name}`none`.
+-/
 theorem check_complete {p : Program} {Δ : Delta} :
     Static.ProgCheck p Δ → ∃ Δ', Check.check p = .ok Δ' ∧ ∀ k, Δ' k = Δ k := by
   intro h
