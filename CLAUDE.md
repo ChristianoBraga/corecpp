@@ -30,6 +30,10 @@ since 2026-09-18.
   (1987), hypotheses left of ⊢, subject right of it, result after ⇒.
 - One parser function per grammar nonterminal, one evaluator function per
   judgment. The grammar is LL(1), checked by `Grammar.isLL1_grammar`.
+- Diagnostics of the Core C++ compiler and interpreter explain every static or
+  runtime error carefully. When a rejected program is valid in C++17 (or
+  triggers C++17 undefined behaviour), the diagnostic states whether C++17
+  accepts it and explains why Core C++ rejects it or maps it to `err`.
 
 ## Layout
 

@@ -40,7 +40,10 @@ The design follows C++17. Each item below fixes a point where Core C++
 restricts C++17 or where an earlier choice of Core C++ departed from it.
 Every restriction goes in the direction that the subset permits. Core C++ rejects
 a program that `g++` accepts, or gives `err` where C++17 leaves the behaviour
-undefined.
+undefined. Whenever the compiler or interpreter reports a static error or
+runtime `err`, the diagnostic explains the problem carefully, stating whether
+C++17 accepts the program (or leaves its behaviour undefined) and why Core C++
+rejects it or traps it.
 
 | Item | Decision | N4659 |
 |---|---|---|
