@@ -4,7 +4,7 @@ import CoreCpp
 # Tests for the Core C++ type checker (`CoreCpp.Check`)
 
 Covers:
-1. All 33 examples under `examples/*.cpp` (31 accepted, 2 expected rejections
+1. All 40 examples under `examples/*.cpp` (38 accepted, 2 expected rejections
    with C++17 comparison diagnostics).
 2. Positive Core C++ programs exercising surface desugarings (`for`, `->`,
    `if` without `else`, namespaces, implicit `this`) and every typing rule
@@ -38,7 +38,7 @@ def expectErr (tag : String) (src : String) (mustContain : String := "") : IO Un
     else if !mustContain.isEmpty then
       throw (IO.userError s!"FAIL (diagnostic) [{tag}]: expected '{mustContain}' in:\n  {err}")
 
-/-! ## 1. All 33 examples under `examples/` -/
+/-! ## 1. All 40 examples under `examples/` -/
 
 def expectedOkExamples : List String :=
   [ "examples/assignment_order.cpp"
@@ -55,22 +55,29 @@ def expectedOkExamples : List String :=
   , "examples/linked_list.cpp"
   , "examples/namespace_template.cpp"
   , "examples/null_dereference.cpp"
+  , "examples/operator_index.cpp"
   , "examples/operator_plus.cpp"
+  , "examples/out_of_bounds.cpp"
   , "examples/overflow.cpp"
   , "examples/overload_functions.cpp"
   , "examples/override_chain.cpp"
   , "examples/pointer_equality.cpp"
   , "examples/primes.cpp"
+  , "examples/reference_field.cpp"
   , "examples/reference_local.cpp"
+  , "examples/reference_param_field.cpp"
   , "examples/reference_pointer.cpp"
   , "examples/reference_scope.cpp"
   , "examples/return_in_loop.cpp"
   , "examples/scope.cpp"
   , "examples/shapes_dispatch.cpp"
   , "examples/short_circuit.cpp"
+  , "examples/stack_adt.cpp"
   , "examples/static_dispatch.cpp"
   , "examples/swap_reference.cpp"
+  , "examples/template_stack.cpp"
   , "examples/truncation.cpp"
+  , "examples/vector_sum.cpp"
   , "examples/void_function.cpp"
   ]
 

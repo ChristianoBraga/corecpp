@@ -16,6 +16,15 @@ import CoreCpp.Bare.Check
 import CoreCpp.Bare.CheckSound
 import CoreCpp.Bare.CheckComplete
 import CoreCpp.Bare.CheckCorrect
+import CoreCpp.Bare.Dynamic
+import CoreCpp.Bare.DynamicDeterminism
+import CoreCpp.Bare.Eval
+import CoreCpp.Bare.EvalSound
+import CoreCpp.Bare.EvalComplete
+import CoreCpp.Bare.TypeSoundness
+import CoreCpp.Bare.EvalCorrect
+import CoreCpp.Bare.TraceAdmissible
+import CoreCpp.Bare.Trace
 import CoreCpp.Bare.Pretty
 import CoreCpp.Transform
 import CoreCpp.Static
@@ -24,3 +33,11 @@ import CoreCpp.Check
 import CoreCpp.CheckSound
 import CoreCpp.CheckComplete
 import CoreCpp.CheckCorrect
+import CoreCpp.Dynamic
+import CoreCpp.DynamicDeterminism
+import CoreCpp.Eval
+import CoreCpp.EvalSound
+import CoreCpp.EvalComplete
+import CoreCpp.TypeSoundness
+import CoreCpp.EvalCorrect
+import CoreCpp.Trace

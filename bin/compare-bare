@@ -4,6 +4,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
+is_ub_example() {
+  case "$1" in
+    null_dereference.cpp|division_by_zero.cpp|overflow.cpp|double_delete.cpp|delete_nonvirtual.cpp|out_of_bounds.cpp)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
 pass=0
 fail=0
 for f in "$ROOT"/examples/*.cpp; do
@@ -18,6 +27,11 @@ for f in "$ROOT"/examples/*.cpp; do
      ! g++ -std=c++17 -w "$bare" -o "$TMPDIR/bare.out" 2>"$TMPDIR/g2.txt"; then
     echo "FAIL (g++) $base"
     fail=$((fail + 1))
+    continue
+  fi
+  if is_ub_example "$base"; then
+    # UB-trapped examples are compile-only under g++ because runtime UB is non-deterministic.
+    pass=$((pass + 1))
     continue
   fi
   set +e
