@@ -3,16 +3,17 @@ import CoreCpp.Transform
 import CoreCpp.Bare.Trace
 
 /-!
-# Source-form tracing for surface Core C++
+# Source-form dynamic derivation tracing for surface Core C++
 
 Wires `CoreCpp.parse`, `CoreCpp.Transform.transformWithOrigins`, and
-`CoreCpp.Bare.Trace.traceProgram` / `renderTrace` to trace surface Core C++
+`CoreCpp.Bare.Trace.traceProgram` / `renderTraceWith` to trace surface Core C++
 programs in source form.
 -/
 
 namespace CoreCpp.Trace
 
 open CoreCpp
+open CoreCpp.Bare.DerivRender
 
 /-- Trace a parsed surface Core C++ program `p` under step budget `fuel`,
 returning the outcome and board-style derivation tree. -/
@@ -28,8 +29,16 @@ def traceSource (fuel : Nat) (src : String) : Bare.Trace.TraceProgRes :=
   | .error msg => .staticError msg
   | .ok prog => trace fuel prog
 
-/-- Render a derivation tree in board style. -/
+/-- Render a dynamic derivation tree in plain UTF-8 board style. -/
 def render (root : Bare.Trace.TraceNode) (maxWidth : Nat := 100) : String :=
   Bare.Trace.renderTrace root maxWidth
+
+/-- Render a dynamic derivation tree with explicit `RenderOpts` (width & color). -/
+def renderWith (root : Bare.Trace.TraceNode) (opts : RenderOpts := {}) : String :=
+  Bare.Trace.renderTraceWith root opts
+
+/-- Render a structured runtime error / UB diagnostic panel. -/
+def renderRuntimeError (ε : Bare.Dynamic.ErrKind) (opts : RenderOpts := {}) : String :=
+  Bare.Trace.renderRuntimeErrorPanel ε opts
 
 end CoreCpp.Trace

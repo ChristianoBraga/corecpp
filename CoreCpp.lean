@@ -23,6 +23,10 @@ import CoreCpp.Bare.EvalSound
 import CoreCpp.Bare.EvalComplete
 import CoreCpp.Bare.TypeSoundness
 import CoreCpp.Bare.EvalCorrect
+import CoreCpp.Bare.SourceFmt
+import CoreCpp.Bare.DerivRender
+import CoreCpp.Bare.StaticTraceAdmissible
+import CoreCpp.Bare.StaticTrace
 import CoreCpp.Bare.TraceAdmissible
 import CoreCpp.Bare.Trace
 import CoreCpp.Bare.Pretty
@@ -33,6 +37,7 @@ import CoreCpp.Check
 import CoreCpp.CheckSound
 import CoreCpp.CheckComplete
 import CoreCpp.CheckCorrect
+import CoreCpp.StaticTrace
 import CoreCpp.Dynamic
 import CoreCpp.DynamicDeterminism
 import CoreCpp.Eval

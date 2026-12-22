@@ -1,6 +1,8 @@
 import CoreCpp.Transform
 import CoreCpp.Bare.Eval
 import CoreCpp.Bare.TraceAdmissible
+import CoreCpp.Bare.SourceFmt
+import CoreCpp.Bare.DerivRender
 
 /-!
 # Source-form tracing evaluator and board-style derivation renderer
@@ -15,9 +17,11 @@ form**:
 * Every expression, command, type, signature, and store tag prints in source
   form (using recorded `writtenTy` origins and omitting synthetic leading `::`
   from Bare qualified names).
-* The derivation is rendered as on a blackboard: premises above an inference
-  line, conclusion beneath, rule name on the right, legend for `ρᵢ`, `σⱼ`, and
-  long subjects, factoring subtrees wider than 100 columns as `𝒟ₖ`.
+* The derivation is rendered as on a blackboard via `CoreCpp.Bare.DerivRender`:
+  premises above a crisp horizontal inference bar, conclusion centered beneath,
+  rule name aligned on the right, responsive legend for `ρᵢ`, `σⱼ`, and long
+  subjects, greedy factoring of wide subtrees as top-down numbered `𝒟ₖ`, and
+  optional ANSI styling.
 -/
 
 namespace CoreCpp.Bare.Trace
@@ -25,103 +29,35 @@ namespace CoreCpp.Bare.Trace
 open CoreCpp.Bare
 open CoreCpp.Bare.Dynamic
 open CoreCpp.Bare.Eval
+open CoreCpp.Bare.SourceFmt
+open CoreCpp.Bare.DerivRender
 open CoreCpp.Transform
 
-/-! ## `Sig → BodyKey` alignment -/
+export CoreCpp.Bare.SourceFmt
+  (buildBodyKeyMap lookupBodyKey lookupOrigin fmtQualName fmtTy fmtClassKey
+   fmtParamTy fmtUnOp fmtBinOp binOpPrec fmtMethodName fmtSig fmtSrcTy
+   printSourceExpr printSourceCmd printSourceCmds)
 
-/-- Map every function, method, constructor, and destructor signature in `Φ(P)`
-to its `Transform.BodyKey`, matching `buildFunTable` and `Transform.transformWithOrigins`.
-All specializations of a class template share `ci.pos` and `ci.methods.zipIdx`. -/
-def buildBodyKeyMap (p : Bare.Program) (ct : ClassTable) : List (Sig × BodyKey) :=
-  let fp := flattenProgram p
-  let topEntries := fp.fns.filterMap fun f =>
-    f.body.map fun _ =>
-      (Sig.fn f.name (f.params.map (·.pty)), BodyKey.fn f.pos)
-  let clsEntries := ct.flatMap fun ci =>
-    let ms := ci.methods.zipIdx.map fun (m, idx) =>
-      (Sig.method ci.key m.name m.paramTys, BodyKey.method ci.pos idx)
-    let ctor := ci.ctor.getD ⟨.pub, [], []⟩
-    ms ++ [(Sig.ctor ci.key ctor.paramTys, BodyKey.ctor ci.pos),
-           (Sig.dtor ci.key, BodyKey.dtor ci.pos)]
-  topEntries ++ clsEntries
-
-def lookupBodyKey (bkm : List (Sig × BodyKey)) (sig : Sig) : BodyKey :=
-  ((bkm.find? (·.1 == sig)).map (·.2)).getD (.fn 0)
-
-def lookupOrigin (ot : OriginTable) (bk : BodyKey) (path : AstPath) : Option Origin :=
-  (ot.find? (fun e => e.1.1 == bk && e.1.2 == path)).map (·.2)
-
-/-! ## Clean recursive source-form formatting (no synthetic leading `::`) -/
-
-def fmtQualName (qn : Bare.QualName) : String :=
-  "::".intercalate (qn.ns ++ [qn.name])
-
-mutual
-partial def fmtTy : Bare.Ty → String
-  | .int => "int"
-  | .bool => "bool"
-  | .void => "void"
-  | .nullT => "nullptr_t"
-  | .tparam t => t
-  | .ptr t => s!"{fmtTy t}*"
-  | .cls qn [] => fmtQualName qn
-  | .cls qn ts => s!"{fmtQualName qn}<{", ".intercalate (ts.map fmtTy)}>"
-end
-
-def fmtClassKey (k : Bare.ClassKey) : String :=
-  fmtTy k.toTy
-
-def fmtParamTy (p : Bare.ParamTy) : String :=
-  if p.byRef then s!"{fmtTy p.ty}&" else fmtTy p.ty
-
-def fmtUnOp : UnOp → String
-  | .neg => "-"
-  | .not => "!"
-
-def fmtBinOp : BinOp → String
-  | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%"
-  | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
-  | .eq => "==" | .ne => "!="
-
-def binOpPrec : BinOp → Nat
-  | .eq | .ne => 3
-  | .lt | .le | .gt | .ge => 4
-  | .add | .sub => 5
-  | .mul | .div | .mod => 6
-
-def fmtMethodName : MethodName → String
-  | .ident s => s
-  | .op b => s!"operator{fmtBinOp b}"
-  | .index => "operator[]"
-
-def fmtSig : Sig → String
-  | .fn f ps => s!"{f}({", ".intercalate (ps.map fmtParamTy)})"
-  | .method c m ps => s!"{fmtClassKey c}::{fmtMethodName m}({", ".intercalate (ps.map fmtParamTy)})"
-  | .ctor c ps => s!"{fmtClassKey c}::{c.qn.name}({", ".intercalate (ps.map fmtParamTy)})"
-  | .dtor c => s!"{fmtClassKey c}::~{c.qn.name}()"
-
-partial def fmtSrcTy : CoreCpp.Ty → String
-  | .int => "int"
-  | .bool => "bool"
-  | .void => "void"
-  | .ptr t => s!"{fmtSrcTy t}*"
-  | .cls qual name targs =>
-    let base := match qual with
-      | .unqual => name
-      | .rel [] => name
-      | .rel ns => "::".intercalate (ns ++ [name])
-      | .global [] => s!"::{name}"
-      | .global ns => "::" ++ "::".intercalate (ns ++ [name])
-    match targs with
-    | none => base
-    | some ts => s!"{base}<{", ".intercalate (ts.map fmtSrcTy)}>"
-
-private def subDigits : Array Char := #['₀','₁','₂','₃','₄','₅','₆','₇','₈','₉']
-
-private def sub (n : Nat) : String :=
-  (toString n).map fun c => subDigits[c.toNat - '0'.toNat]!
+/-! ## Dynamic value, store, environment, and error formatting -/
 
 def fmtLoc (ℓ : Loc) : String := s!"ℓ{sub ℓ}"
+
+def fmtErrKind : ErrKind → String
+  | .overflow => "overflow"
+  | .divByZero => "divByZero"
+  | .nullDeref => "nullDeref"
+  | .emptyArrayDeref => "emptyArrayDeref"
+  | .outOfBounds => "outOfBounds"
+  | .uninitRead => "uninitRead"
+  | .danglingLoc => "danglingLoc"
+  | .danglingRef => "danglingRef"
+  | .notLiveObj => "notLiveObj"
+  | .cdtorAccess => "cdtorAccess"
+  | .nonVirtualDelete => "nonVirtualDelete"
+  | .deleteNonObj => "deleteNonObj"
+  | .deleteArrNonArr => "deleteArrNonArr"
+  | .negativeArraySize => "negativeArraySize"
+  | .missingReturn => "missingReturn"
 
 def fmtVal : Val → String
   | .int n => toString n
@@ -136,16 +72,16 @@ def fmtResult : Result → String
 
 def fmtOutcome : Outcome → String
   | .res r => fmtResult r
-  | .err ε => s!"err({reprStr ε})"
+  | .err ε => s!"err({fmtErrKind ε})"
 
 def fmtArgsOutcome : ArgsOutcome → String
   | .ok rs => s!"[{", ".intercalate (rs.map fmtResult)}]"
-  | .err ε => s!"err({reprStr ε})"
+  | .err ε => s!"err({fmtErrKind ε})"
 
 def fmtCtrl : Ctrl → String
   | .normal => "normal"
   | .ret r => s!"ret {fmtResult r}"
-  | .err ε => s!"err({reprStr ε})"
+  | .err ε => s!"err({fmtErrKind ε})"
 
 def fmtPhase : Phase → String
   | .constructing => "ctor"
@@ -177,155 +113,17 @@ def fmtStore (σ : Store) : String :=
     | _ => none
   "{" ++ ", ".intercalate entries ++ "}"
 
-private def stripSemi (s : String) : String :=
-  if s.endsWith ";" then String.ofList s.toList.dropLast else s
-
-private def exprPrec (ot : OriginTable) (bk : BodyKey) (path : AstPath) : Bare.Expr → Nat
-  | .cond .. => 0
-  | .or .. => 1
-  | .and .. => 2
-  | .binop op .. => binOpPrec op
-  | .unop .. => 7
-  | .deref .. => 7
-  | .field .. => 8
-  | .methodCall .. => 8
-  | _ =>
-    let _ := (ot, bk, path)
-    8
-
-mutual
-
-/-- Recursively print a Bare expression in surface Core C++ source form using
-`(ot, bk, path)`. -/
-partial def printSourceExpr (ot : OriginTable) (bk : BodyKey) (path : AstPath)
-    (e : Bare.Expr) : String :=
-  let paren (p : Nat) (subPath : AstPath) (subE : Bare.Expr) : String :=
-    let s := printSourceExpr ot bk subPath subE
-    if exprPrec ot bk subPath subE < p then s!"({s})" else s
-  match e with
-  | .intLit z => toString z
-  | .boolLit b => if b then "true" else "false"
-  | .nullptr => "nullptr"
-  | .var x => x
-  | .this => "this"
-  | .unop op e₁ => s!"{fmtUnOp op}{paren 7 (path ++ [0]) e₁}"
-  | .binop op l r _ =>
-    let p := binOpPrec op
-    s!"{paren p (path ++ [0]) l} {fmtBinOp op} {paren (p + 1) (path ++ [1]) r}"
-  | .and l r => s!"{paren 2 (path ++ [0]) l} && {paren 3 (path ++ [1]) r}"
-  | .or l r => s!"{paren 1 (path ++ [0]) l} || {paren 2 (path ++ [1]) r}"
-  | .cond c t eBranch _ =>
-    s!"{paren 1 (path ++ [0]) c} ? {paren 1 (path ++ [1]) t} : {paren 0 (path ++ [2]) eBranch}"
-  | .call f args _ =>
-    let as := (args.zipIdx).map fun (a, i) => printSourceExpr ot bk (path ++ [i]) a
-    s!"{f}({", ".intercalate as})"
-  | .field (.deref .this) g =>
-    match lookupOrigin ot bk path with
-    | some .memberField => g
-    | some .arrowField => s!"this->{g}"
-    | _ => s!"(*this).{g}"
-  | .field (.deref inner) g =>
-    match lookupOrigin ot bk path with
-    | some .arrowField => s!"{paren 8 (path ++ [0, 0]) inner}->{g}"
-    | _ => s!"{paren 8 (path ++ [0]) (.deref inner)}.{g}"
-  | .field recv g =>
-    s!"{paren 8 (path ++ [0]) recv}.{g}"
-  | .methodCall (.deref .this) m args _ =>
-    let as := (args.zipIdx).map fun (a, i) => printSourceExpr ot bk (path ++ [1 + i]) a
-    match lookupOrigin ot bk path with
-    | some .memberCall => s!"{m}({", ".intercalate as})"
-    | some .arrowCall => s!"this->{m}({", ".intercalate as})"
-    | _ => s!"(*this).{m}({", ".intercalate as})"
-  | .methodCall (.deref inner) m args _ =>
-    let as := (args.zipIdx).map fun (a, i) => printSourceExpr ot bk (path ++ [1 + i]) a
-    match lookupOrigin ot bk path with
-    | some .arrowCall => s!"{paren 8 (path ++ [0, 0]) inner}->{m}({", ".intercalate as})"
-    | _ => s!"{paren 8 (path ++ [0]) (.deref inner)}.{m}({", ".intercalate as})"
-  | .methodCall recv m args _ =>
-    let as := (args.zipIdx).map fun (a, i) => printSourceExpr ot bk (path ++ [1 + i]) a
-    s!"{paren 8 (path ++ [0]) recv}.{m}({", ".intercalate as})"
-  | .deref e₁ => s!"*{paren 7 (path ++ [0]) e₁}"
-  | .index e₁ e₂ _ =>
-    s!"{paren 8 (path ++ [0]) e₁}[{printSourceExpr ot bk (path ++ [1]) e₂}]"
-  | .newObj ty args _ =>
-    let tyStr := match lookupOrigin ot bk path with
-      | some (.writtenTy st) => fmtSrcTy st
-      | _ => fmtTy ty
-    let as := (args.zipIdx).map fun (a, i) => printSourceExpr ot bk (path ++ [i]) a
-    s!"new {tyStr}({", ".intercalate as})"
-  | .newArr ty size _ =>
-    let tyStr := match lookupOrigin ot bk path with
-      | some (.writtenTy st) => fmtSrcTy st
-      | _ => fmtTy ty
-    s!"new {tyStr}[{printSourceExpr ot bk (path ++ [0]) size}]()"
-
-partial def printSourceCmds (ot : OriginTable) (bk : BodyKey) (parentPath : AstPath)
-    (cs : List Bare.Cmd) : String :=
-  " ".intercalate ((cs.zipIdx).map fun (c, i) => printSourceCmd ot bk (parentPath ++ [i]) c)
-
-/-- Recursively print a Bare command in surface Core C++ source form using
-`(ot, bk, path)`. -/
-partial def printSourceCmd (ot : OriginTable) (bk : BodyKey) (path : AstPath)
-    (c : Bare.Cmd) : String :=
-  match c with
-  | .block [init, .while cond [.block body, step]] =>
-    match lookupOrigin ot bk path with
-    | some .forOuter =>
-      let initStr := stripSemi (printSourceCmd ot bk (path ++ [0]) init)
-      let condStr := printSourceExpr ot bk (path ++ [1, 0]) cond
-      let stepStr := stripSemi (printSourceCmd ot bk (path ++ [1, 1, 1]) step)
-      let bodyStr := printSourceCmds ot bk (path ++ [1, 1, 0]) body
-      s!"for ({initStr}; {condStr}; {stepStr}) \{ {bodyStr} }"
-    | _ => s!"\{ {printSourceCmds ot bk path [init, .while cond [.block body, step]]} }"
-  | .block cs =>
-    s!"\{ {printSourceCmds ot bk path cs} }"
-  | .ite cond t [] =>
-    let cStr := printSourceExpr ot bk (path ++ [0]) cond
-    let tStr := printSourceCmds ot bk (path ++ [1]) t
-    match lookupOrigin ot bk path with
-    | some .ifNoElse => s!"if ({cStr}) \{ {tStr} }"
-    | _ => s!"if ({cStr}) \{ {tStr} } else \{ }"
-  | .ite cond t eBranch =>
-    let cStr := printSourceExpr ot bk (path ++ [0]) cond
-    let tStr := printSourceCmds ot bk (path ++ [1]) t
-    let eStr := printSourceCmds ot bk (path ++ [2]) eBranch
-    s!"if ({cStr}) \{ {tStr} } else \{ {eStr} }"
-  | .while cond [.block body, step] =>
-    match lookupOrigin ot bk path with
-    | some .forWhile =>
-      let condStr := printSourceExpr ot bk (path ++ [0]) cond
-      let stepStr := stripSemi (printSourceCmd ot bk (path ++ [1, 1]) step)
-      let bodyStr := printSourceCmds ot bk (path ++ [1, 0]) body
-      s!"for (; {condStr}; {stepStr}) \{ {bodyStr} }"
-    | _ =>
-      let cStr := printSourceExpr ot bk (path ++ [0]) cond
-      let bStr := printSourceCmds ot bk (path ++ [1]) [.block body, step]
-      s!"while ({cStr}) \{ {bStr} }"
-  | .while cond body =>
-    let cStr := printSourceExpr ot bk (path ++ [0]) cond
-    let bStr := printSourceCmds ot bk (path ++ [1]) body
-    s!"while ({cStr}) \{ {bStr} }"
-  | .retVoid => "return;"
-  | .ret e => s!"return {printSourceExpr ot bk (path ++ [0]) e};"
-  | .decl ty x e =>
-    let tyStr := match lookupOrigin ot bk path with
-      | some (.writtenTy st) => fmtSrcTy st
-      | _ => fmtTy ty
-    s!"{tyStr} {x} = {printSourceExpr ot bk (path ++ [0]) e};"
-  | .declRef ty x e =>
-    let tyStr := match lookupOrigin ot bk path with
-      | some (.writtenTy st) => fmtSrcTy st
-      | _ => fmtTy ty
-    s!"{tyStr}& {x} = {printSourceExpr ot bk (path ++ [0]) e};"
-  | .declAuto x e =>
-    s!"auto {x} = {printSourceExpr ot bk (path ++ [0]) e};"
-  | .assign lhs rhs =>
-    s!"{printSourceExpr ot bk (path ++ [0]) lhs} = {printSourceExpr ot bk (path ++ [1]) rhs};"
-  | .exprStmt e => s!"{printSourceExpr ot bk (path ++ [0]) e};"
-  | .delete e _ => s!"delete {printSourceExpr ot bk (path ++ [0]) e};"
-  | .deleteArr e => s!"delete[] {printSourceExpr ot bk (path ++ [0]) e};"
-
-end
+/-- Clean invocation call formatting avoiding redundant `()()` on parameterless calls. -/
+def fmtInvokeCall (sig : Sig) (recv? : Option Loc) (args : List Result) : String :=
+  let allArgs := match recv? with
+    | none => args.map fmtResult
+    | some ℓ => fmtLoc ℓ :: args.map fmtResult
+  let head := match sig with
+    | .fn f _ => f
+    | .method c m _ => s!"{fmtClassKey c}::{fmtMethodName m}"
+    | .ctor c _ => s!"{fmtClassKey c}::{c.qn.name}"
+    | .dtor c => s!"{fmtClassKey c}::~{c.qn.name}"
+  s!"{head}({", ".intercalate allArgs})"
 
 /-! ## Derivation tree and tracing evaluator -/
 
@@ -647,7 +445,9 @@ partial def traceExpr (te : TraceEnv) (fuel : Nat) (entry : FunEntry) (bk : Body
                           | .outOfFuel => .outOfFuel
                           | .stuck m => .stuck m
                           | .done (o, σ₂, ki) =>
-                            let rname := match o with | .res _ => "MemberCall" | .err _ => "MemberCall-Err"
+                            let rname := match o with
+                              | .res _ => if isV then "MemberCall-Virtual" else "MemberCall"
+                              | .err _ => "MemberCall-Err"
                             .done (o, σ₂, mkExprNode rname ρ σ subj o σ₂ (kargs ++ [ki]))
                         | none => .stuck "finalOverrider failed"
                       else
@@ -688,7 +488,9 @@ partial def traceExpr (te : TraceEnv) (fuel : Nat) (entry : FunEntry) (bk : Body
                           | .outOfFuel => .outOfFuel
                           | .stuck m => .stuck m
                           | .done (o, σ₂, ki) =>
-                            let rname := match o with | .res _ => "ArrowCall" | .err _ => "ArrowCall-Err"
+                            let rname := match o with
+                              | .res _ => if isV then "ArrowCall-Virtual" else "ArrowCall"
+                              | .err _ => "ArrowCall-Err"
                             .done (o, σ₂, mkExprNode rname ρ σ subj o σ₂ (kr :: kargs ++ [ki]))
                         | none => .stuck "finalOverrider failed"
                       else
@@ -1377,10 +1179,7 @@ partial def traceRunDtors (te : TraceEnv) (fuel : Nat)
 partial def traceInvoke (te : TraceEnv) (fuel : Nat) (sig : Sig)
     (recv? : Option Loc) (args : List Result) (σ : Store) :
     EvalRes (Outcome × Store × TraceNode) :=
-  let allArgs := match recv? with
-    | none => args.map fmtResult
-    | some ℓ => fmtLoc ℓ :: args.map fmtResult
-  let subj := s!"{fmtSig sig}({", ".intercalate allArgs})"
+  let subj := fmtInvokeCall sig recv? args
   match te.φ.lookup sig with
   | none => .stuck s!"unbound signature '{fmtSig sig}'"
   | some fe =>
@@ -1432,7 +1231,7 @@ def traceProgram (fuel : Nat) (p : Bare.Program) (ot : OriginTable) : TraceProgR
       | .outOfFuel => .outOfFuel
       | .stuck msg => .stuck msg
 
-/-! ## Board-style derivation renderer -/
+/-! ## Board-style derivation renderer (backed by `CoreCpp.Bare.DerivRender`) -/
 
 namespace Render
 
@@ -1442,113 +1241,97 @@ private def indexOf (tbl : Array String) (s : String) : Nat :=
 private def insertUniq (tbl : Array String) (s : String) : Array String :=
   if tbl.contains s then tbl else tbl.push s
 
-private def maxSubject : Nat := 40
+private def maxSubject : Nat := 44
 
 private structure Tables where
   envs     : Array String := #[]
   stores   : Array String := #[]
   subjects : Array (String × String) := #[]
 
+/-- Collect environments, stores, and long subjects in chronological pre-order
+so `ρ₀ = []`, `σ₀ = {}`, and subsequent indices advance in execution order. -/
 private partial def collectTables (t : TraceNode) (acc : Tables) : Tables :=
-  let acc := t.kids.foldl (fun a k => collectTables k a) acc
   let envs := match t.env? with | some e => insertUniq acc.envs e | none => acc.envs
-  let envs := match t.envOut? with | some e => insertUniq envs e | none => envs
   let stores := insertUniq acc.stores t.storeIn
-  let stores := match t.storeOut? with | some s => insertUniq stores s | none => stores
   let subjects :=
     if t.subject.length ≤ maxSubject then acc.subjects
     else if acc.subjects.contains (t.kind, t.subject) then acc.subjects
     else acc.subjects.push (t.kind, t.subject)
-  ⟨envs, stores, subjects⟩
+  let acc := t.kids.foldl (fun a k => collectTables k a) ⟨envs, stores, subjects⟩
+  let envs := match t.envOut? with | some e => insertUniq acc.envs e | none => acc.envs
+  let stores := match t.storeOut? with | some s => insertUniq acc.stores s | none => acc.stores
+  ⟨envs, stores, acc.subjects⟩
 
-private abbrev Block := Array String
-
-private def width (b : Block) : Nat := b.foldl (fun w l => max w l.length) 0
-
-private def pad (n : Nat) (s : String) : String := s ++ "".pushn ' ' (n - s.length)
-
-private def centre (n : Nat) (s : String) : String :=
-  let left := (n - s.length) / 2
-  pad n ("".pushn ' ' left ++ s)
-
-private def hcat2 (gap : Nat) (a b : Block) : Block :=
-  (List.range a.size).toArray.map fun i => a[i]! ++ "".pushn ' ' gap ++ b[i]!
-
-private def hcat (gap : Nat) (bs : List Block) : Block :=
-  let h := bs.foldl (fun h b => max h b.size) 0
-  let padded := bs.map fun b =>
-    let w := width b
-    Array.replicate (h - b.size) ("".pushn ' ' w) ++ b.map (pad w)
-  match padded with
-  | [] => #[]
-  | b :: bs => bs.foldl (hcat2 gap) b
-
-private def subjectOf (tbl : Tables) (t : TraceNode) : String :=
-  if t.subject.length ≤ maxSubject then t.subject
+private def subjectSpan (tbl : Tables) (t : TraceNode) : Span :=
+  if t.subject.length ≤ maxSubject then
+    Span.subject t.subject
   else
     let same := tbl.subjects.filter (·.1 == t.kind)
-    s!"{t.kind}{sub ((same.findIdx? (·.2 == t.subject)).getD 0)}"
+    let idx := (same.findIdx? (·.2 == t.subject)).getD 0
+    Span.subject s!"{t.kind}{sub idx}"
 
-private def conclusion (tbl : Tables) (t : TraceNode) : String :=
-  let antePrefix := match t.env? with
-    | some e => s!"ρ{sub (indexOf tbl.envs e)}, σ{sub (indexOf tbl.stores t.storeIn)}"
-    | none => s!"σ{sub (indexOf tbl.stores t.storeIn)}"
-  let parts := [some t.outHead,
-                t.envOut?.map fun e => s!"ρ{sub (indexOf tbl.envs e)}",
-                t.storeOut?.map fun x => s!"σ{sub (indexOf tbl.stores x)}"]
-  s!"{antePrefix} ⊢ {subjectOf tbl t} {t.arrow} {", ".intercalate (parts.filterMap id)}"
+private def isErrNode (t : TraceNode) : Bool :=
+  t.outHead.startsWith "err(" || t.rule.endsWith "-Err"
 
-private def closeRule (rule : String) (w : Nat) (concl : String) (above : Block) : Block :=
-  (above.push ("".pushn '─' w ++ s!" ({rule})")).push concl
+private partial def toLayout (tbl : Tables) (t : TraceNode) : LayoutNode :=
+  let isErr := isErrNode t
+  let ante : StyledLine := match t.env? with
+    | some e =>
+      [ Span.env s!"ρ{sub (indexOf tbl.envs e)}"
+      , Span.plain ", "
+      , Span.store s!"σ{sub (indexOf tbl.stores t.storeIn)}" ]
+    | none =>
+      [ Span.store s!"σ{sub (indexOf tbl.stores t.storeIn)}" ]
+  let headSpan := if t.outHead.startsWith "err(" then Span.err t.outHead else Span.result t.outHead
+  let tailSpans : StyledLine :=
+    (match t.envOut? with
+     | some e => [Span.plain ", ", Span.env s!"ρ{sub (indexOf tbl.envs e)}"]
+     | none => []) ++
+    (match t.storeOut? with
+     | some s => [Span.plain ", ", Span.store s!"σ{sub (indexOf tbl.stores s)}"]
+     | none => [])
+  let concl : StyledLine :=
+    ante ++ [Span.turnstile " ⊢ ", subjectSpan tbl t, Span.arrow s!" {t.arrow} ", headSpan] ++ tailSpans
+  { rule := t.rule, isErr, concl, kids := t.kids.map (toLayout tbl) }
 
-private partial def renderNode (tbl : Tables) (maxWidth : Nat) (t : TraceNode) :
-    StateM (Array Block) Block := do
-  let concl := conclusion tbl t
-  if t.kids.isEmpty then
-    return closeRule t.rule concl.length concl #[]
-  let blocks ← t.kids.mapM (renderNode tbl maxWidth)
-  let joined := hcat 4 blocks
-  let w := max (width joined) concl.length
-  if w ≤ maxWidth then
-    return closeRule t.rule w concl joined
-  let stubs ← (t.kids.zip blocks).mapM fun (k, b) => do
-    if k.kids.isEmpty then
-      return b
-    else
-      let n := (← get).size + 1
-      modify (·.push b)
-      let c := conclusion tbl k
-      return #[centre c.length s!"𝒟{sub n}", c]
-  let joined := hcat 4 stubs
-  let w := max (width joined) concl.length
-  return closeRule t.rule w concl joined
-
-private def renderLegend (tbl : Tables) : Block :=
-  let col (name : String) (arr : Array String) : Block :=
-    (List.range arr.size).toArray.map fun i => s!"{name}{sub i} = {arr[i]!}"
-  let l := col "ρ" tbl.envs
-  let r := col "σ" tbl.stores
-  let h := max l.size r.size
-  let grow (b : Block) : Block := b ++ Array.replicate (h - b.size) ""
-  let w := width l
-  let states := (hcat2 6 ((grow l).map (pad w)) (grow r)).map (fun s => s.trimAsciiEnd.toString)
-  let named := ["e", "c", "f"].foldl (init := (#[] : Block)) fun acc k =>
-    let same := tbl.subjects.filter (·.1 == k)
-    acc ++ (List.range same.size).toArray.map fun i => s!"{k}{sub i} = {same[i]!.2}"
-  states ++ named
+private def buildLegend (tbl : Tables) (opts : RenderOpts) : List (List String) :=
+  let envSec : LegendSection :=
+    { title := "Environments"
+      entries := (List.range tbl.envs.size).map fun i =>
+        { label := [Span.env s!"ρ{sub i}"], value := [Span.plain tbl.envs[i]!] } }
+  let storeSec : LegendSection :=
+    { title := "Stores"
+      entries := (List.range tbl.stores.size).map fun i =>
+        { label := [Span.store s!"σ{sub i}"], value := [Span.plain tbl.stores[i]!] } }
+  let stateBlock := renderPairedSections envSec storeSec opts
+  let subjEntries : List LegendEntry :=
+    ["e", "c", "f"].foldl (init := []) fun acc k =>
+      let same := tbl.subjects.filter (·.1 == k)
+      acc ++ (List.range same.size).map fun i =>
+        { label := [Span.subject s!"{k}{sub i}"], value := [Span.plain same[i]!.2] }
+  let subjBlock := renderSingleSection { title := "Subjects", entries := subjEntries } opts
+  [stateBlock, subjBlock]
 
 end Render
 
-/-- Render a derivation tree in board style: legend of `ρᵢ`, `σⱼ`, and long
-subjects, followed by the root derivation and any factored wide subtrees `𝒟ₖ`. -/
-def renderTrace (root : TraceNode) (maxWidth : Nat := 100) : String :=
+/-- Render a dynamic derivation tree with explicit `RenderOpts` (width & color). -/
+def renderTraceWith (root : TraceNode) (opts : RenderOpts := {}) : String :=
   let tbl := Render.collectTables root {}
-  let (main, subs) := (Render.renderNode tbl maxWidth root).run #[]
-  let named := (List.range subs.size).map fun i =>
-    #[s!"𝒟{sub (i + 1)}"] ++ subs[i]!.map ("  " ++ ·)
-  let blocks := [main.map ("  " ++ ·)] ++ named
-  let fmtBlock (b : Array String) : String :=
-    "\n".intercalate (b.toList.map (fun s => s.trimAsciiEnd.toString))
-  "\n\n".intercalate (fmtBlock (Render.renderLegend tbl) :: blocks.map fmtBlock)
+  let legend := Render.buildLegend tbl opts
+  let layoutRoot := Render.toLayout tbl root
+  renderDocument "Core C++ Dynamic Derivation" legend [layoutRoot] opts
+
+/-- Render a derivation tree in plain UTF-8 board style. -/
+def renderTrace (root : TraceNode) (maxWidth : Nat := 100) : String :=
+  renderTraceWith root { maxWidth, color := false }
+
+/-- Render a structured runtime error / UB diagnostic panel with its C++17
+comparison explanation. -/
+def renderRuntimeErrorPanel (ε : ErrKind) (opts : RenderOpts := {}) : String :=
+  let raw := ErrKind.describe ε
+  let detail :=
+    if raw.startsWith "runtime error: " then (raw.drop 15).toString else raw
+  renderDiagnosticPanel "Runtime error (exit code 134)"
+    [("trap", s!"err({fmtErrKind ε})"), ("reason", detail)] opts
 
 end CoreCpp.Bare.Trace
