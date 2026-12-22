@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+is_ub_example() {
+  case "$1" in
+    null_dereference.cpp|division_by_zero.cpp|overflow.cpp|double_delete.cpp|delete_nonvirtual.cpp|out_of_bounds.cpp)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+is_static_error_example() {
+  case "$1" in
+    type_error.cpp|overload_ambiguous.cpp)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+pass=0
+fail=0
+for f in "$ROOT"/examples/*.cpp; do
+  base="$(basename "$f")"
+  if is_static_error_example "$base"; then
+    set +e
+    "$ROOT/bin/corecpp" run "$f" >/dev/null 2>"$TMPDIR/err.txt"
+    rc=$?
+    set -e
+    if [[ "$rc" -eq 1 ]]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL (static-error) $base: expected exit 1, got $rc"
+      fail=$((fail + 1))
+    fi
+  elif is_ub_example "$base"; then
+    set +e
+    "$ROOT/bin/corecpp" run "$f" >/dev/null 2>"$TMPDIR/err.txt"
+    rc=$?
+    set -e
+    if [[ "$rc" -eq 134 ]]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL (ub-trap) $base: expected exit 134, got $rc"
+      fail=$((fail + 1))
+    fi
+  else
+    if ! g++ -std=c++17 -w "$f" -o "$TMPDIR/gpp.out" 2>"$TMPDIR/gpp.txt"; then
+      echo "FAIL (g++) $base"
+      fail=$((fail + 1))
+      continue
+    fi
+    set +e
+    "$TMPDIR/gpp.out"; r_gpp=$?
+    "$ROOT/bin/corecpp" run "$f" >/dev/null 2>"$TMPDIR/err.txt"; r_core=$?
+    set -e
+    if [[ "$r_gpp" -eq "$r_core" ]]; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL (exit) $base: g++=$r_gpp corecpp=$r_core"
+      fail=$((fail + 1))
+    fi
+  fi
+done
+
+echo "$pass/$((pass + fail)) examples matched Core C++ dynamic semantics"
+exit "$fail"

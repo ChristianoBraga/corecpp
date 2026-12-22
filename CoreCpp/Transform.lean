@@ -82,10 +82,41 @@ inductive LookupHit where
   | globalFn (name : String)
   | notFound
 
+/-- Identifies a transformed function, method, constructor, or destructor body
+by declaration order position (and method index within its class/template). -/
+inductive BodyKey where
+  | fn (pos : Nat)
+  | method (pos : Nat) (idx : Nat)
+  | ctor (pos : Nat)
+  | dtor (pos : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Canonical child-index path from the root of a body to an AST node. -/
+abbrev AstPath := List Nat
+
+/-- Surface-syntax origin recorded during desugaring for source-form tracing. -/
+inductive Origin where
+  | ifNoElse
+  | forOuter
+  | forWhile
+  | arrowField
+  | arrowCall
+  | memberField
+  | memberCall
+  | writtenTy (srcTy : CoreCpp.Ty)
+  deriving Repr
+
+/-- Side table mapping `(BodyKey, AstPath)` pairs to surface-syntax origins. -/
+abbrev OriginTable := List ((BodyKey × AstPath) × Origin)
+
 /-- Mutable transformer state. -/
 structure TrState where
   symTab    : SymTab := []
   nextLabel : Nat := 0
+  declPos   : Nat := 0
+  curBody   : BodyKey := .fn 0
+  methodIdx : Nat := 0
+  origins   : OriginTable := []
 
 abbrev TrM := StateT TrState (Except String)
 
@@ -93,6 +124,14 @@ def freshLabel : TrM Bare.Label := do
   let s ← get
   set { s with nextLabel := s.nextLabel + 1 }
   return s.nextLabel
+
+def freshDeclPos : TrM Nat := do
+  let s ← get
+  set { s with declPos := s.declPos + 1 }
+  return s.declPos
+
+def recordOrigin (path : AstPath) (orig : Origin) : TrM Unit := do
+  modify fun s => { s with origins := ((s.curBody, path), orig) :: s.origins }
 
 /-- Enclosing namespace paths from innermost `ns` up to global `[]`. -/
 def enclosingNamespaces (ns : List String) : List (List String) :=
@@ -303,9 +342,10 @@ def transformParams (ctx : ScopeCtx) (ps : List CoreCpp.Param) : TrM (List Bare.
 
 mutual
 
-/-- Transform an expression in `ctx`, assigning preorder labels `ι` before
-transforming child expressions. -/
-def transformExpr (ctx : ScopeCtx) : CoreCpp.Expr → TrM Bare.Expr
+/-- Transform an expression in `ctx` at canonical `AstPath` `path`, assigning
+preorder labels `ι` before transforming child expressions and recording
+surface-syntax origins. -/
+def transformExpr (ctx : ScopeCtx) (path : AstPath) : CoreCpp.Expr → TrM Bare.Expr
   | .intLit z => return .intLit z
   | .boolLit b => return .boolLit b
   | .nullptr => return .nullptr
@@ -319,26 +359,30 @@ def transformExpr (ctx : ScopeCtx) : CoreCpp.Expr → TrM Bare.Expr
     | .localVar _ => return .var x
     -- Tr-Member (field)
     | .memberField _ =>
-      if ctx.inMemberBody then return .field (.deref .this) x
+      if ctx.inMemberBody then
+        recordOrigin path .memberField
+        return .field (.deref .this) x
       else throw s!"field '{x}' used outside a member body"
     | .initializingLocal _ => throw s!"local variable '{x}' used in its own initializer"
     | .memberMethod _ => throw s!"method '{x}' used as a value without a call"
     | .globalFn _ => throw s!"function '{x}' used as a value without a call"
     | .notFound => throw s!"undeclared identifier '{x}'"
     | _ => throw s!"'{x}' does not name a variable or field"
-  | .unop op e => return .unop op (← transformExpr ctx e)
+  | .unop op e => return .unop op (← transformExpr ctx (path ++ [0]) e)
   | .binop op l r => do
     let ι ← freshLabel
-    let l' ← transformExpr ctx l
-    let r' ← transformExpr ctx r
+    let l' ← transformExpr ctx (path ++ [0]) l
+    let r' ← transformExpr ctx (path ++ [1]) r
     return .binop op l' r' ι
-  | .and l r => return .and (← transformExpr ctx l) (← transformExpr ctx r)
-  | .or l r => return .or (← transformExpr ctx l) (← transformExpr ctx r)
+  | .and l r =>
+    return .and (← transformExpr ctx (path ++ [0]) l) (← transformExpr ctx (path ++ [1]) r)
+  | .or l r =>
+    return .or (← transformExpr ctx (path ++ [0]) l) (← transformExpr ctx (path ++ [1]) r)
   | .cond c t e => do
     let ι ← freshLabel
-    let c' ← transformExpr ctx c
-    let t' ← transformExpr ctx t
-    let e' ← transformExpr ctx e
+    let c' ← transformExpr ctx (path ++ [0]) c
+    let t' ← transformExpr ctx (path ++ [1]) t
+    let e' ← transformExpr ctx (path ++ [2]) e
     return .cond c' t' e' ι
   | .call f args => do
     let st := (← get).symTab
@@ -347,13 +391,14 @@ def transformExpr (ctx : ScopeCtx) : CoreCpp.Expr → TrM Bare.Expr
     | .memberMethod _ =>
       if !ctx.inMemberBody then
         throw s!"method '{f}' called outside a member body"
+      recordOrigin path .memberCall
       let ι ← freshLabel
-      let args' ← transformExprList ctx args
+      let args' ← transformExprList ctx path 1 args
       return .methodCall (.deref .this) f args' ι
     -- Tr-Function
     | .globalFn _ =>
       let ι ← freshLabel
-      let args' ← transformExprList ctx args
+      let args' ← transformExprList ctx path 0 args
       return .call f args' ι
     | .initializingLocal _ => throw s!"local variable '{f}' used in its own initializer"
     | .localVar _ => throw s!"variable '{f}' is not callable"
@@ -362,36 +407,45 @@ def transformExpr (ctx : ScopeCtx) : CoreCpp.Expr → TrM Bare.Expr
     | _ => throw s!"'{f}' is not callable"
   | .methodCall recv arrow m args => do
     let ι ← freshLabel
-    let recv' ← transformExpr ctx recv
+    let recvPath := if arrow then path ++ [0, 0] else path ++ [0]
+    if arrow then recordOrigin path .arrowCall
+    let recv' ← transformExpr ctx recvPath recv
     -- Tr-Arrow when arrow = true
     let obj := if arrow then Bare.Expr.deref recv' else recv'
-    let args' ← transformExprList ctx args
+    let args' ← transformExprList ctx path 1 args
     return .methodCall obj m args' ι
   | .field recv arrow g => do
-    let recv' ← transformExpr ctx recv
+    let recvPath := if arrow then path ++ [0, 0] else path ++ [0]
+    if arrow then recordOrigin path .arrowField
+    let recv' ← transformExpr ctx recvPath recv
     -- Tr-Arrow when arrow = true
     let obj := if arrow then Bare.Expr.deref recv' else recv'
     return .field obj g
-  | .deref e => return .deref (← transformExpr ctx e)
+  | .deref e => return .deref (← transformExpr ctx (path ++ [0]) e)
   | .index e i => do
     let ι ← freshLabel
-    let e' ← transformExpr ctx e
-    let i' ← transformExpr ctx i
+    let e' ← transformExpr ctx (path ++ [0]) e
+    let i' ← transformExpr ctx (path ++ [1]) i
     return .index e' i' ι
   | .newObj ref args => do
+    recordOrigin path (.writtenTy (.cls ref.qual ref.name ref.targs))
     let ty' ← resolveClassRef ctx ref.qual ref.name ref.targs
     let ι ← freshLabel
-    let args' ← transformExprList ctx args
+    let args' ← transformExprList ctx path 0 args
     return .newObj ty' args' ι
   | .newArr ty size => do
+    recordOrigin path (.writtenTy ty)
     let ty' ← transformTy ctx ty
     let ι ← freshLabel
-    let size' ← transformExpr ctx size
+    let size' ← transformExpr ctx (path ++ [0]) size
     return .newArr ty' size' ι
 
-def transformExprList (ctx : ScopeCtx) : List CoreCpp.Expr → TrM (List Bare.Expr)
+def transformExprList (ctx : ScopeCtx) (parentPath : AstPath) (idx : Nat) :
+    List CoreCpp.Expr → TrM (List Bare.Expr)
   | [] => return []
-  | e :: es => return (← transformExpr ctx e) :: (← transformExprList ctx es)
+  | e :: es =>
+    return (← transformExpr ctx (parentPath ++ [idx]) e) ::
+      (← transformExprList ctx parentPath (idx + 1) es)
 
 end
 
@@ -417,80 +471,89 @@ def finishLocalDecl (ctx : ScopeCtx) (x : String) (kind : BindingKind) : ScopeCt
 
 mutual
 
-/-- Transform a command in `ctx`, returning the transformed `Bare.Cmd` and the
-updated `ScopeCtx` (for subsequent commands in the same block). -/
-def transformCmd (ctx : ScopeCtx) (forInitMode : Bool := false) :
+/-- Transform a command in `ctx` at canonical `AstPath` `path`, returning the
+transformed `Bare.Cmd` and the updated `ScopeCtx` (for subsequent commands in
+the same block). -/
+def transformCmd (ctx : ScopeCtx) (path : AstPath) (forInitMode : Bool := false) :
     CoreCpp.Cmd → TrM (Bare.Cmd × ScopeCtx)
   | .block cs => do
-    let cs' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } cs
+    let cs' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } path 0 cs
     return (.block cs', ctx)
   | .ite c t eOpt => do
-    let c' ← transformExpr ctx c
-    let t' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } t
+    let c' ← transformExpr ctx (path ++ [0]) c
+    let t' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } (path ++ [1]) 0 t
     -- Tr-If: `if (e) { c̄ }` maps to `if (e) { c̄ } else { }`
     let e' ← match eOpt with
-      | none => pure []
+      | none =>
+        recordOrigin path .ifNoElse
+        pure []
       | some eBranch =>
-        transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } eBranch
+        transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } (path ++ [2]) 0 eBranch
     return (.ite c' t' e', ctx)
   | .while c body => do
-    let c' ← transformExpr ctx c
-    let body' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } body
+    let c' ← transformExpr ctx (path ++ [0]) c
+    let body' ← transformCmds { ctx with blockScopes := [] :: ctx.blockScopes } (path ++ [1]) 0 body
     return (.while c' body', ctx)
   | .for init c step body => do
     -- Tr-For: `for (c₀; e; cₛ) { c̄ }` maps to `{ c₀; while (e) { { c̄ } cₛ; } }`
     -- Transform in B preorder: c₀, e, c̄, cₛ.
+    recordOrigin path .forOuter
+    recordOrigin (path ++ [1]) .forWhile
     let ctxFor : ScopeCtx := { ctx with blockScopes := [] :: ctx.blockScopes }
-    let (init', ctxAfterInit) ← transformCmd ctxFor (forInitMode := true) init
-    let c' ← transformExpr ctxAfterInit c
+    let (init', ctxAfterInit) ← transformCmd ctxFor (path ++ [0]) (forInitMode := true) init
+    let c' ← transformExpr ctxAfterInit (path ++ [1, 0]) c
     let forHead : BlockScope := ctxAfterInit.blockScopes.headD []
-    let body' ← transformCmds { ctxAfterInit with blockScopes := forHead :: ctxAfterInit.blockScopes } body
-    let (step', _) ← transformCmd ctxAfterInit false step
+    let body' ← transformCmds { ctxAfterInit with blockScopes := forHead :: ctxAfterInit.blockScopes }
+      (path ++ [1, 1, 0]) 0 body
+    let (step', _) ← transformCmd ctxAfterInit (path ++ [1, 1, 1]) false step
     return (.block [init', .while c' [.block body', step']], ctx)
   | .retVoid => return (.retVoid, ctx)
-  | .ret e => return (.ret (← transformExpr ctx e), ctx)
+  | .ret e => return (.ret (← transformExpr ctx (path ++ [0]) e), ctx)
   | .decl ty x init => do
+    recordOrigin path (.writtenTy ty)
     let ty' ← transformTy ctx ty
     let ctxInit ← liftM (beginLocalDecl ctx x)
-    let init' ← transformExpr ctxInit init
+    let init' ← transformExpr ctxInit (path ++ [0]) init
     let kind := if forInitMode then BindingKind.forInit else BindingKind.local false
     return (.decl ty' x init', finishLocalDecl ctxInit x kind)
   | .declRef ty x init => do
+    recordOrigin path (.writtenTy ty)
     let ty' ← transformTy ctx ty
     let ctxInit ← liftM (beginLocalDecl ctx x)
-    let init' ← transformExpr ctxInit init
+    let init' ← transformExpr ctxInit (path ++ [0]) init
     let kind := if forInitMode then BindingKind.forInit else BindingKind.local false
     return (.declRef ty' x init', finishLocalDecl ctxInit x kind)
   | .declAuto x init => do
     let ctxInit ← liftM (beginLocalDecl ctx x)
-    let init' ← transformExpr ctxInit init
+    let init' ← transformExpr ctxInit (path ++ [0]) init
     let kind := if forInitMode then BindingKind.forInit else BindingKind.local false
     return (.declAuto x init', finishLocalDecl ctxInit x kind)
   | .assign lhs rhs => do
-    let lhs' ← transformExpr ctx lhs
-    let rhs' ← transformExpr ctx rhs
+    let lhs' ← transformExpr ctx (path ++ [0]) lhs
+    let rhs' ← transformExpr ctx (path ++ [1]) rhs
     return (.assign lhs' rhs', ctx)
-  | .exprStmt e => return (.exprStmt (← transformExpr ctx e), ctx)
+  | .exprStmt e => return (.exprStmt (← transformExpr ctx (path ++ [0]) e), ctx)
   | .delete e => do
     let ι ← freshLabel
-    let e' ← transformExpr ctx e
+    let e' ← transformExpr ctx (path ++ [0]) e
     return (.delete e' ι, ctx)
-  | .deleteArr e => return (.deleteArr (← transformExpr ctx e), ctx)
+  | .deleteArr e => return (.deleteArr (← transformExpr ctx (path ++ [0]) e), ctx)
 
-def transformCmds (ctx : ScopeCtx) : List CoreCpp.Cmd → TrM (List Bare.Cmd)
+def transformCmds (ctx : ScopeCtx) (parentPath : AstPath) (idx : Nat) :
+    List CoreCpp.Cmd → TrM (List Bare.Cmd)
   | [] => return []
   | c :: cs => do
-    let (c', ctx') ← transformCmd ctx false c
-    let cs' ← transformCmds ctx' cs
+    let (c', ctx') ← transformCmd ctx (parentPath ++ [idx]) false c
+    let cs' ← transformCmds ctx' parentPath (idx + 1) cs
     return c' :: cs'
 
 end
 
-/-- Push a new block scope initialized with `initScope`, transform `cs`, and
-discard the block scope on exit. -/
+/-- Push a new block scope initialized with `initScope`, transform `cs` at the
+root of the current body (`path = []`), and discard the block scope on exit. -/
 def transformBlock (ctx : ScopeCtx) (initScope : BlockScope)
     (cs : List CoreCpp.Cmd) : TrM (List Bare.Cmd) :=
-  transformCmds { ctx with blockScopes := initScope :: ctx.blockScopes } cs
+  transformCmds { ctx with blockScopes := initScope :: ctx.blockScopes } [] 0 cs
 
 /-- Validate Failure 9 (ctor/dtor names match enclosing class), reject
 same-class field/method clashes, and collect field and identifier method names
@@ -521,12 +584,15 @@ def collectClassMembers (clsName : String) (members : List CoreCpp.Member) :
   return (fields, methods)
 
 /-- Transform a single class member under `ctx` (with `ctx.classChain` already
-populated for the class and its non-dependent base chain). -/
-def transformMember (ctx : ScopeCtx) : CoreCpp.Member → TrM Bare.Member
+populated for the class and its non-dependent base chain) for class declaration
+position `clsPos`. -/
+def transformMember (ctx : ScopeCtx) (clsPos : Nat) : CoreCpp.Member → TrM Bare.Member
   | .field vis ty name => do
     let ty' ← transformTy { ctx with inMemberBody := false } ty
     return .field vis ty' name
   | .method vis isV ret name params isO body => do
+    let idx := (← get).methodIdx
+    modify fun s => { s with methodIdx := idx + 1, curBody := .method clsPos idx }
     let sigCtx := { ctx with inMemberBody := false }
     let ret' ← transformParamTy sigCtx ret
     let params' ← transformParams sigCtx params
@@ -535,6 +601,7 @@ def transformMember (ctx : ScopeCtx) : CoreCpp.Member → TrM Bare.Member
     let body' ← transformBlock bodyCtx initScope body
     return .method vis isV ret' name params' isO body'
   | .ctor vis name params body => do
+    modify fun s => { s with curBody := .ctor clsPos }
     let sigCtx := { ctx with inMemberBody := false }
     let params' ← transformParams sigCtx params
     let initScope : BlockScope := params'.map fun p => (p.name, .param)
@@ -542,6 +609,7 @@ def transformMember (ctx : ScopeCtx) : CoreCpp.Member → TrM Bare.Member
     let body' ← transformBlock bodyCtx initScope body
     return .ctor vis name params' body'
   | .dtor vis isV name body => do
+    modify fun s => { s with curBody := .dtor clsPos }
     let bodyCtx := { ctx with inMemberBody := true }
     let body' ← transformBlock bodyCtx [] body
     return .dtor vis isV name body'
@@ -585,6 +653,7 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
     let ds' ← transformDecls (nsPath ++ [name]) ds
     return .ns name ds'
   | .clsFwd name => do
+    let _ ← freshDeclPos
     let qn : Bare.QualName := ⟨nsPath, name⟩
     let s ← get
     match s.symTab.lookup qn with
@@ -597,6 +666,7 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
     | some .fn => throw s!"class '{qn}' conflicts with an existing function"
     return .clsFwd name
   | .clsDef name baseOpt members => do
+    let clsPos ← freshDeclPos
     let qn : Bare.QualName := ⟨nsPath, name⟩
     let s ← get
     match s.symTab.lookup qn with
@@ -619,12 +689,13 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
       defined := true, isTmpl := false, tparams := [],
       base := baseKey, fields, methods
     }
-    modify fun st => { st with symTab := st.symTab.set qn (.cls clsRec) }
+    modify fun st => { st with symTab := st.symTab.set qn (.cls clsRec), methodIdx := 0 }
     let selfScope : ClassScope := ⟨selfKey, name, none, fields, methods⟩
     let clsCtx : ScopeCtx := { nsPath, classChain := selfScope :: baseChain }
-    let members' ← members.mapM (transformMember clsCtx)
+    let members' ← members.mapM (transformMember clsCtx clsPos)
     return .clsDef name baseKey members'
   | .tmplDef tparams name baseOpt members => do
+    let clsPos ← freshDeclPos
     -- Failure 8: distinct template parameters and none equal to class template name.
     if let some dup := firstDuplicate tparams then
       throw s!"duplicate template parameter '{dup}' in template '{name}'"
@@ -645,12 +716,13 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
       defined := true, isTmpl := true, tparams,
       base := baseKey, fields, methods
     }
-    modify fun st => { st with symTab := st.symTab.set qn (.cls clsRec) }
+    modify fun st => { st with symTab := st.symTab.set qn (.cls clsRec), methodIdx := 0 }
     let selfScope : ClassScope := ⟨selfKey, name, some tparams.length, fields, methods⟩
     let clsCtx : ScopeCtx := { nsPath, tparams, classChain := selfScope :: baseChain }
-    let members' ← members.mapM (transformMember clsCtx)
+    let members' ← members.mapM (transformMember clsCtx clsPos)
     return .tmplDef tparams name baseKey members'
   | .fnDecl ret name params => do
+    let _ ← freshDeclPos
     if !nsPath.isEmpty then
       throw s!"function '{name}' cannot be declared inside a namespace"
     let ctx : ScopeCtx := { nsPath := [] }
@@ -665,6 +737,7 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
     | some (.cls _) => throw s!"function '{name}' conflicts with an existing class"
     return .fnDecl ret' name params'
   | .fnDef ret name params body => do
+    let fnPos ← freshDeclPos
     if !nsPath.isEmpty then
       throw s!"function '{name}' cannot be defined inside a namespace"
     let ctx : ScopeCtx := { nsPath := [] }
@@ -673,8 +746,8 @@ def transformDecl (nsPath : List String) : CoreCpp.Decl → TrM Bare.Decl
     let qn : Bare.QualName := ⟨[], name⟩
     let s ← get
     match s.symTab.lookup qn with
-    | none => set { s with symTab := s.symTab.set qn .fn }
-    | some .fn => pure ()
+    | none => set { s with symTab := s.symTab.set qn .fn, curBody := .fn fnPos }
+    | some .fn => set { s with curBody := .fn fnPos }
     | some .ns => throw s!"function '{name}' conflicts with an existing namespace"
     | some (.cls _) => throw s!"function '{name}' conflicts with an existing class"
     let initScope : BlockScope := params'.map fun p => (p.name, .param)
@@ -687,9 +760,21 @@ def transformDecls (nsPath : List String) : List CoreCpp.Decl → TrM (List Bare
 
 end
 
+/-- Transform a Core C++ program into Bare Core C++ (`B`), returning both the
+Bare program and the `OriginTable` recording surface-syntax origins for
+source-form tracing. -/
+def transformWithOrigins (p : CoreCpp.Program) : Except String (Bare.Program × OriginTable) := do
+  let (bp, st) ← (transformDecls [] p).run {}
+  return (bp, st.origins.reverse)
+
 /-- Transform a Core C++ program into Bare Core C++ (`B`). -/
-def transform (p : CoreCpp.Program) : Except String Bare.Program := do
-  let (bp, _) ← (transformDecls [] p).run {}
-  return bp
+def transform (p : CoreCpp.Program) : Except String Bare.Program :=
+  (transformWithOrigins p).map Prod.fst
+
+/-- `transform` agrees identically with the first projection of
+`transformWithOrigins`. -/
+theorem transform_eq_transformWithOrigins_fst (p : CoreCpp.Program) :
+    transform p = (transformWithOrigins p).map Prod.fst :=
+  rfl
 
 end CoreCpp.Transform
