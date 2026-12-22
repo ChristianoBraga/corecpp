@@ -240,6 +240,7 @@ All judgments are parameterized by `(ct : ClassTable) (φ : FunTable) (Δ : Delt
   * `invoke fuel ...`: `(fuel, 0, 0)` (on `0` returns `.outOfFuel`; on `fuel' + 1` calls `evalCmds fuel' fe.body`, strictly decreasing `fuel`).
   * For `.opMember` and `.subMember`, `evalExpr` evaluates the single RHS/index `e₂` directly (no `[e₂]` allocation, avoiding the `sizeOf [e₂]` trap).
   * Complexity check: `fib(25)` completes with `fuel ≥ 30` (recursion depth 26), `primes.cpp` completes with `fuel ≥ 25_000` (outer loop 20,000 + inner loop 142). Default CLI fuel: `10_000_000`.
+  * **Docstring requirement:** The Verso module/function docstrings in `CoreCpp/Bare/Eval.lean` (and the corresponding induction docstrings in `EvalSound.lean` and `EvalComplete.lean`) must explain the lexicographic 3-tuple termination measure `(fuel, tag, sub)`—what each component measures, why `fuel` is spent only on calls (`invoke`) and loop iterations (`evalWhile`), why `sub` avoids burning fuel on structural steps, and why `tag` (`1` vs `0`) orders AST-to-lifecycle handoffs (`runCtors`/`runDtors`/`invoke`) whose structural sizes are incomparable.
 * **O(1) `Δ` cache (`fastDelta`):**
   * Define `Hashable` instances (plus `LawfulHashable` via existing `LawfulBEq` from `DecidableEq`) for `QualName`, `Ty`, `ClassKey`, `ParamTy`, `BinOp`, `MethodName`, `Sig` locally in `CoreCpp/Bare/Eval.lean` (no edits to `Syntax.lean`).
   * `fastDelta φ Δ` populates a `Std.HashMap (Sig × Label) Res` once from `labelsOf φ` and looks up `hm[k]?`, falling back to `Δ k` on miss.
